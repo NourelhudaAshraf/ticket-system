@@ -1,0 +1,130 @@
+# Data Model: Re-open Status, Image Attachments, Status Emails & Live Notifications
+
+**Feature**: [spec.md](spec.md) | **Research**: [research.md](research.md)
+
+Changes on top of `specs/001-support-ticket-system/data-model.md`. MongoDB, camelCase field names,
+enums stored as text (existing conventions in `Data/MongoDbContext.cs`).
+
+## Enum changes
+
+### `TicketStatus` (`Models/Enums/TicketStatus.cs`)
+
+`Open`, `InProgress`, `Resolved`, `Closed`, **`Reopened`** (new; display label "Re-opened").
+
+### `NotificationType` (new, `Models/Enums/NotificationType.cs`)
+
+`Commented`, `StatusChanged`, `Reopened`, `Assigned`.
+
+## Embedded value: `Attachment` (new, `Models/Entities/Attachment.cs`)
+
+Stored **inside** the ticket (description images) or the comment (comment images); never queried on its
+own, so it has no collection.
+
+| Field | Type | Rules |
+|-------|------|-------|
+| `publicId` | string | Cloudinary public id, e.g. `tickets/{ticketId}/{random}`; used to build signed URLs and to delete |
+| `fileName` | string | original name, trimmed, max 255 chars; display only (HTML-encoded by React) |
+| `contentType` | string | `image/jpeg` or `image/png`, decided from the file's bytes, not its name |
+| `sizeBytes` | long | 1 … 5,242,880 |
+| `width`, `height` | int | from Cloudinary's upload result (lets the UI reserve space for thumbnails) |
+| `uploadedById` | ObjectId | the user who attached it |
+| `uploadedAt` | DateTime (UTC) | |
+
+The URL is **not** stored: a signed URL is generated per response for users who may view the ticket
+(research R21).
+
+## Changed collection: `tickets` (`Models/Entities/Ticket.cs`)
+
+| Change | Field | Notes |
+|--------|-------|-------|
+| added | `attachments: Attachment[]` | 0–5 description images; default `[]` |
+| added | `reopenedAt: DateTime?` | last time it entered Re-opened (shown in the Details panel) |
+| removed | `relatedTicketId` | property deleted from the class; old documents still load (`IgnoreExtraElements`), value ignored |
+
+`status` may now be `"Reopened"`. Existing indexes already include `status`, so no index changes.
+
+## Changed collection: `ticketComments` (`Models/Entities/Comment.cs`)
+
+| Change | Field | Notes |
+|--------|-------|-------|
+| added | `attachments: Attachment[]` | 0–5 images; default `[]` |
+| added | `isReopenReason: bool` | `true` only for the comment saved by a re-open; default `false` |
+| changed | `body` | now **0**–5,000 chars when at least one image is attached; 1–5,000 otherwise (FR-115). A re-open reason is 10–2,000 chars, always required |
+
+## New collection: `notifications` (`Models/Entities/Notification.cs`)
+
+One document per recipient per event.
+
+| Field | Type | Rules |
+|-------|------|-------|
+| `_id` | ObjectId | |
+| `recipientId` | ObjectId | user who sees it |
+| `ticketId` | ObjectId | ticket it links to |
+| `ticketTitle` | string | copied at creation so the bell needs no join; may become stale if a title ever changes (titles are not editable today) |
+| `type` | `NotificationType` | |
+| `message` | string | short sentence built by the server, e.g. "Sara replied to your ticket", "Status changed to Resolved", "Ali re-opened a ticket", "A ticket was assigned to you" |
+| `actorId` | ObjectId | who caused it (never equal to `recipientId`) |
+| `actorName` | string | copied for display |
+| `isRead` | bool | default `false` |
+| `createdAt` | DateTime (UTC) | |
+
+**Indexes** (added in `Data/DatabaseInitializer.cs`):
+
+- `{ recipientId: 1, createdAt: -1 }` — bell list and notifications page, newest first.
+- `{ recipientId: 1, isRead: 1 }` — unread count, mark all as read.
+
+## Ticket lifecycle (replaces 001 FR-015)
+
+```text
+           agent/admin          agent/admin          agent/admin
+  Open ───────────────► InProgress ─────────► Resolved ─────────► Closed
+                            ▲                    │                   │
+                            │ agent/admin        │ customer          │ customer
+                            │                    ▼ (+ reason)        ▼ (+ reason)
+                            └──────────────── Reopened ◄─────────────┘
+```
+
+| From | To | Who | Extra |
+|------|----|-----|-------|
+| Open | InProgress | assigned agent or admin | |
+| InProgress | Resolved | assigned agent or admin | sets `resolvedAt` |
+| Resolved | Closed | assigned agent or admin | sets `closedAt` |
+| Resolved | Reopened | the ticket's customer | reason comment required; sets `reopenedAt` |
+| Closed | Reopened | the ticket's customer | reason comment required; sets `reopenedAt` |
+| Reopened | InProgress | assigned agent or admin | |
+
+Everything else → `422 invalid_transition` with `allowedNext`.
+
+## Who can do what on a ticket (changes only)
+
+`TicketPermissionsDto` gains **`canReopen`**: `true` when the user is the ticket's customer and the status is
+Resolved or Closed.
+
+| Action | Open | InProgress | Resolved | Closed | Reopened |
+|--------|------|-----------|----------|--------|----------|
+| Comment (customer, assigned agent, admin) | ✅ | ✅ | ❌ | ❌ | ✅ |
+| Re-open (customer) | ❌ | ❌ | ✅ | ✅ | ❌ |
+| Change status (assigned agent, admin) | → InProgress | → Resolved | → Closed | — | → InProgress |
+
+## Who is told about what
+
+| Event | Notification (bell) | Email |
+|-------|---------------------|-------|
+| Ticket created | assigned agent | customer ("Ticket received"), assigned agent ("New ticket assigned to you") |
+| Status changed by agent/admin | customer | customer |
+| Re-opened by customer | assigned agent | assigned agent (with reason), customer (confirmation) |
+| Comment by customer | assigned agent | — |
+| Comment by agent/admin | customer | customer (preview ≤ 300 chars) |
+| Reassigned | new assigned agent | new assigned agent |
+
+The actor is never notified, and never emailed except the customer's confirmations on create and re-open.
+Admins are not notified about tickets that are not assigned to them.
+
+## Validation summary
+
+| Input | Rule | Where checked |
+|-------|------|---------------|
+| images (any post) | ≤ 5 files; each 1 B – 5 MB; JPEG/PNG by file signature | `Helpers/Attachments/ImageFileRules` (server), `client/src/utils/validation.js` (browser) |
+| comment | text 1–5,000 chars, or empty text with ≥ 1 image | `AddCommentRequest` + `TicketService` |
+| re-open reason | 10–2,000 chars after trimming | `ReopenTicketRequest` data annotations + trim check in `TicketService` |
+| ticket title / description | unchanged (1–150 / 1–5,000) | unchanged |
