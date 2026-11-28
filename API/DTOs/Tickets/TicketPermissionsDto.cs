@@ -11,4 +11,6 @@ public record TicketPermissionsDto(
     bool CanChangeStatus,
     IReadOnlyList<TicketStatus> AllowedNextStatuses,
     bool CanEditPriority,
-    bool CanReassign);
+    bool CanReassign,
+    // Only the ticket's customer, only when it is Resolved or Closed (FR-102).
+    bool CanReopen);

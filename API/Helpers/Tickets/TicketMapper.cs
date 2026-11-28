@@ -37,15 +37,16 @@ public static class TicketMapper
             ticket.CreatedAt,
             ticket.UpdatedAt,
             ticket.Description,
-            ticket.RelatedTicketId,
             comments.Select(c => ToComment(c, names)).ToList(),
             ticket.ResolvedAt,
             ticket.ClosedAt,
+            ticket.ReopenedAt,
             permissions);
 
     public static CommentDto ToComment(Comment comment, NameLookup names)
     {
         var author = names.User(comment.AuthorId);
-        return new CommentDto(comment.Id, comment.AuthorId, author.Name, author.Role, comment.Body, comment.CreatedAt);
+        return new CommentDto(comment.Id, comment.AuthorId, author.Name, author.Role, comment.Body,
+            comment.IsReopenReason, comment.CreatedAt);
     }
 }

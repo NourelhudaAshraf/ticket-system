@@ -35,7 +35,8 @@ export default function DashboardPage() {
     return query ? `/admin/tickets?${query}` : '/admin/tickets'
   }
 
-  const active = data ? data.byStatus.Open + data.byStatus.InProgress : 0
+  // Still being worked on: new, in progress, or re-opened by the customer.
+  const active = data ? data.byStatus.Open + data.byStatus.InProgress + (data.byStatus.Reopened ?? 0) : 0
 
   return (
     <div>

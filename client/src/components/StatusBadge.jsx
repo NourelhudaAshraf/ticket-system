@@ -5,6 +5,7 @@ const statuses = {
   InProgress: { label: 'In Progress', tone: 'yellow' },
   Resolved: { label: 'Resolved', tone: 'green' },
   Closed: { label: 'Closed', tone: 'gray' },
+  Reopened: { label: 'Re-opened', tone: 'purple' },
 }
 
 // A ticket status from the API ("InProgress") shown as a readable, colored badge ("In Progress").

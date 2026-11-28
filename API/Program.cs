@@ -58,6 +58,8 @@ builder.Services.AddScoped<EmailService>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<CategoryService>();
 builder.Services.AddScoped<TicketService>();
+// Runs emails/notifications after each ticket change; TicketService asks for it in its constructor.
+builder.Services.AddScoped<TicketEventPublisher>();
 builder.Services.AddScoped<AdminSeeder>();
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<DashboardService>();

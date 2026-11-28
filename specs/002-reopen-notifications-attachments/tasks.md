@@ -39,10 +39,10 @@ but are exempt from the rule.
 
 **⚠️ CRITICAL**: finish this phase before any user story.
 
-- [ ] T005 Create `API/Services/Tickets/TicketEvent.cs` containing `public enum TicketEventKind { Created, StatusChanged, Reopened, Commented, Assigned, PriorityChanged }` and `public record TicketEvent(TicketEventKind Kind, Ticket Ticket, CurrentUserInfo Actor, string? Text = null, TicketStatus? PreviousStatus = null)`, where `Text` is the comment body or re-open reason. **Why:** describes "what just happened to a ticket" in one small value, so `TicketService` can hand it to the publisher without knowing who gets emails or notifications (research R25). It lives in `Services/Tickets/` because only ticket services create it.
-- [ ] T006 Create `API/Services/Tickets/TicketEventPublisher.cs`: a class with primary-constructor `ILogger<TicketEventPublisher>` and `public async Task PublishAsync(TicketEvent ticketEvent)` (no `CancellationToken`, same reason as `EmailService.TrySendAsync`: the change is already saved). For now it only logs `"Ticket event {Kind} on {TicketId} by {UserId}"`. Add a private helper `RunSafelyAsync(string step, Func<Task> action)` that awaits the action and catches and logs any exception with the step name and ticket id. **Why:** the single place where side effects of a ticket change will run: emails in US2, notifications and live pushes in US4. Any failure there is logged and never fails the user's action (FR-125, research R25).
-- [ ] T007 Register `builder.Services.AddScoped<TicketEventPublisher>();` in `API/Program.cs` next to `TicketService`. **Why:** dependency injection must know the class before `TicketService` can ask for it in its constructor. Scoped means one per request, like the other services.
-- [ ] T008 In `API/Services/Tickets/TicketService.cs`, inject `TicketEventPublisher publisher` and call `await publisher.PublishAsync(...)` **after** each successful save:
+- [X] T005 Create `API/Services/Tickets/TicketEvent.cs` containing `public enum TicketEventKind { Created, StatusChanged, Reopened, Commented, Assigned, PriorityChanged }` and `public record TicketEvent(TicketEventKind Kind, Ticket Ticket, CurrentUserInfo Actor, string? Text = null, TicketStatus? PreviousStatus = null)`, where `Text` is the comment body or re-open reason. **Why:** describes "what just happened to a ticket" in one small value, so `TicketService` can hand it to the publisher without knowing who gets emails or notifications (research R25). It lives in `Services/Tickets/` because only ticket services create it.
+- [X] T006 Create `API/Services/Tickets/TicketEventPublisher.cs`: a class with primary-constructor `ILogger<TicketEventPublisher>` and `public async Task PublishAsync(TicketEvent ticketEvent)` (no `CancellationToken`, same reason as `EmailService.TrySendAsync`: the change is already saved). For now it only logs `"Ticket event {Kind} on {TicketId} by {UserId}"`. Add a private helper `RunSafelyAsync(string step, Func<Task> action)` that awaits the action and catches and logs any exception with the step name and ticket id. **Why:** the single place where side effects of a ticket change will run: emails in US2, notifications and live pushes in US4. Any failure there is logged and never fails the user's action (FR-125, research R25).
+- [X] T007 Register `builder.Services.AddScoped<TicketEventPublisher>();` in `API/Program.cs` next to `TicketService`. **Why:** dependency injection must know the class before `TicketService` can ask for it in its constructor. Scoped means one per request, like the other services.
+- [X] T008 In `API/Services/Tickets/TicketService.cs`, inject `TicketEventPublisher publisher` and call `await publisher.PublishAsync(...)` **after** each successful save:
   - `CreateAsync` → `Created`
   - `ChangeStatusAsync` → `StatusChanged` with `PreviousStatus = ticket.Status`
   - `UpdatePriorityAsync` → `PriorityChanged`
@@ -50,7 +50,7 @@ but are exempt from the rule.
   - `AddCommentAsync` → `Commented` with `Text = comment.Body` (load the ticket document already in scope)
 
   Pass the **updated** ticket. **Why:** connects the existing use cases to the publisher, so later stories add emails and notifications without touching these methods again.
-- [ ] T009 [P] Create `client/src/utils/validation.js` with the shared react-hook-form rules and messages used by every form (FR-140):
+- [X] T009 [P] Create `client/src/utils/validation.js` with the shared react-hook-form rules and messages used by every form (FR-140):
   - `nameRules`: required "Name is required.", max 100 "Name can be up to 100 characters."
   - `emailRules`: required "Email is required.", pattern "Enter a valid email address, like name@example.com."
   - `passwordRules`: required "Password is required.", min 8 / letter / digit "Password must be at least 8 characters and include a letter and a number."
@@ -62,7 +62,7 @@ but are exempt from the rule.
   - `reopenReasonRules`: trimmed 10–2,000 chars, "Tell us why you are re-opening the ticket (at least 10 characters)." / "The reason can be up to 2,000 characters."
   - `categoryNameRules`: "Category name is required (up to 100 characters)."
   - `IMAGE_RULES = { maxFiles: 5, maxBytes: 5 * 1024 * 1024, types: ['image/jpeg','image/png'], extensions: ['.jpg','.jpeg','.png'] }`
-  - `validateImages(files, alreadyChosen = 0)`, which returns an array of messages such as "photo.gif is not allowed. Only JPG and PNG images can be attached.", "big.png is larger than 5 MB.", "You can attach up to 5 images."
+  - `validateImages(files, alreadyChosen = 0)`, which returns `{ accepted, errors }`: the files that pass, and messages such as "photo.gif is not allowed. Only JPG and PNG images can be attached.", "big.png is larger than 5 MB.", "You can attach up to 5 images."
   - `applyServerErrors(error, setError, fieldNames)`, which sets field errors from `error.errors` (mapping `images` too) and returns the messages that matched no field, for a form-level summary (FR-141).
 
   Purpose: one wording for every form, mirrored from the server rules.
@@ -79,15 +79,15 @@ but are exempt from the rule.
 
 ### Back end
 
-- [ ] T010 [US1] Add `Reopened` to `API/Models/Enums/TicketStatus.cs` (after `Closed`, so existing stored values keep their meaning). Update the top comment to the new lifecycle: "Open → InProgress → Resolved → Closed; the customer can re-open Resolved/Closed (→ Reopened), then Reopened → InProgress". **Why:** the status itself (FR-101). Enums are stored as text, so `"Reopened"` is what lands in MongoDB.
-- [ ] T011 [P] [US1] In `API/Models/Entities/Ticket.cs`, delete the `RelatedTicketId` property and its comment. Add `public DateTime? ReopenedAt { get; set; }` with the comment "Set each time the customer re-opens the ticket". **Why:** the follow-up link no longer exists (FR-106). Old documents that still have `relatedTicketId` load fine because of `IgnoreExtraElementsConvention`. `ReopenedAt` feeds the Details panel.
-- [ ] T012 [P] [US1] Add `public bool IsReopenReason { get; set; }` to `API/Models/Entities/Comment.cs`, with the comment "true only for the comment saved by a re-open (data-model.md)". **Why:** the conversation must label the re-open reason (FR-103, FR-144) without a separate collection.
-- [ ] T013 [P] [US1] Remove the `RelatedTicketId` parameter and its comment from `API/DTOs/Tickets/CreateTicketRequest.cs`. **Why:** the request no longer accepts a follow-up reference (FR-106, contracts/rest-api.md).
-- [ ] T014 [P] [US1] Create `API/DTOs/Tickets/ReopenTicketRequest.cs`: `public record ReopenTicketRequest([Required(ErrorMessage = "Tell us why you are re-opening the ticket.")] [StringLength(2000, MinimumLength = 10, ErrorMessage = "The reason must be 10–2,000 characters.")] string Reason);`. Add a comment saying it arrives as multipart form fields (`[FromForm]`) so images can join it later. **Why:** the re-open input shape with its rule "10–2,000 chars after trimming" (data-model.md). The trim check itself is in the service.
-- [ ] T015 [P] [US1] Add `bool CanReopen` as the last parameter of `API/DTOs/Tickets/TicketPermissionsDto.cs`. **Why:** the client shows the Re-open button only when the server says it will work (contracts/rest-api.md).
-- [ ] T016 [P] [US1] In `API/DTOs/Tickets/TicketDetailDto.cs`, remove `string? RelatedTicketId` and add `DateTime? ReopenedAt` after `ClosedAt`. **Why:** matches the changed contract (no follow-up link; show when it was re-opened).
-- [ ] T017 [P] [US1] Add `bool IsReopenReason` after `Body` in `API/DTOs/Comments/CommentDto.cs`. **Why:** lets the conversation label the reason (FR-144).
-- [ ] T018 [US1] Update `API/Helpers/Tickets/TicketRules.cs`:
+- [X] T010 [US1] Add `Reopened` to `API/Models/Enums/TicketStatus.cs` (after `Closed`, so existing stored values keep their meaning). Update the top comment to the new lifecycle: "Open → InProgress → Resolved → Closed; the customer can re-open Resolved/Closed (→ Reopened), then Reopened → InProgress". **Why:** the status itself (FR-101). Enums are stored as text, so `"Reopened"` is what lands in MongoDB.
+- [X] T011 [P] [US1] In `API/Models/Entities/Ticket.cs`, delete the `RelatedTicketId` property and its comment. Add `public DateTime? ReopenedAt { get; set; }` with the comment "Set each time the customer re-opens the ticket". **Why:** the follow-up link no longer exists (FR-106). Old documents that still have `relatedTicketId` load fine because of `IgnoreExtraElementsConvention`. `ReopenedAt` feeds the Details panel.
+- [X] T012 [P] [US1] Add `public bool IsReopenReason { get; set; }` to `API/Models/Entities/Comment.cs`, with the comment "true only for the comment saved by a re-open (data-model.md)". **Why:** the conversation must label the re-open reason (FR-103, FR-144) without a separate collection.
+- [X] T013 [P] [US1] Remove the `RelatedTicketId` parameter and its comment from `API/DTOs/Tickets/CreateTicketRequest.cs`. **Why:** the request no longer accepts a follow-up reference (FR-106, contracts/rest-api.md).
+- [X] T014 [P] [US1] Create `API/DTOs/Tickets/ReopenTicketRequest.cs`: `public record ReopenTicketRequest([Required(ErrorMessage = "Tell us why you are re-opening the ticket.")] [StringLength(2000, MinimumLength = 10, ErrorMessage = "The reason must be 10–2,000 characters.")] string Reason);`. Add a comment saying it arrives as multipart form fields (`[FromForm]`) so images can join it later. **Why:** the re-open input shape with its rule "10–2,000 chars after trimming" (data-model.md). The trim check itself is in the service.
+- [X] T015 [P] [US1] Add `bool CanReopen` as the last parameter of `API/DTOs/Tickets/TicketPermissionsDto.cs`. **Why:** the client shows the Re-open button only when the server says it will work (contracts/rest-api.md).
+- [X] T016 [P] [US1] In `API/DTOs/Tickets/TicketDetailDto.cs`, remove `string? RelatedTicketId` and add `DateTime? ReopenedAt` after `ClosedAt`. **Why:** matches the changed contract (no follow-up link; show when it was re-opened).
+- [X] T017 [P] [US1] Add `bool IsReopenReason` after `Body` in `API/DTOs/Comments/CommentDto.cs`. **Why:** lets the conversation label the reason (FR-144).
+- [X] T018 [US1] Update `API/Helpers/Tickets/TicketRules.cs`:
   - `AllowedNext`: add `TicketStatus.Reopened => [TicketStatus.InProgress]`. `Reopened` is never a target here.
   - `CanComment(status)`: also true for `Reopened`.
   - Add `public static bool CanReopen(CurrentUserInfo user, Ticket ticket) => user.Role == UserRole.Customer && ticket.CustomerId == user.UserId && ticket.Status is TicketStatus.Resolved or TicketStatus.Closed;`
@@ -95,9 +95,9 @@ but are exempt from the rule.
   - Rewrite the comments that say tickets are never reopened.
 
   **Why:** the transition table from data-model.md lives in one static, DB-free place, used by both the server checks and the client's buttons (FR-102, FR-104, FR-105).
-- [ ] T019 [US1] In `API/Helpers/Tickets/TicketMapper.cs`, drop `ticket.RelatedTicketId`, pass `ticket.ReopenedAt` to `TicketDetailDto`, and pass `comment.IsReopenReason` to `CommentDto`. **Why:** keeps the mapper in line with the changed DTOs.
-- [ ] T020 [P] [US1] In `API/Services/Common/AppException.cs`, change the `TicketReadOnly()` message to "Resolved and closed tickets cannot be commented on. Re-open the ticket to continue." **Why:** the old wording suggested no way forward. Re-open is the way now (contracts/rest-api.md).
-- [ ] T021 [US1] In `API/Services/Tickets/TicketService.cs`:
+- [X] T019 [US1] In `API/Helpers/Tickets/TicketMapper.cs`, drop `ticket.RelatedTicketId`, pass `ticket.ReopenedAt` to `TicketDetailDto`, and pass `comment.IsReopenReason` to `CommentDto`. **Why:** keeps the mapper in line with the changed DTOs.
+- [X] T020 [P] [US1] In `API/Services/Common/AppException.cs`, change the `TicketReadOnly()` message to "Resolved and closed tickets cannot be commented on. Re-open the ticket to continue." **Why:** the old wording suggested no way forward. Re-open is the way now (contracts/rest-api.md).
+- [X] T021 [US1] In `API/Services/Tickets/TicketService.cs`:
   - Delete the `relatedTicketId` block and the `RelatedTicketId =` assignment in `CreateAsync`.
   - Add `public async Task<TicketDetailDto> ReopenAsync(CurrentUserInfo user, string id, ReopenTicketRequest request, CancellationToken cancellationToken = default)`, which:
     1. calls `FindVisibleAsync`;
@@ -111,18 +111,18 @@ but are exempt from the rule.
     9. returns `BuildDetailAsync`.
 
   **Why:** the re-open use case (FR-102–FR-105). The comment is written first so a failure never leaves a Re-opened ticket without a reason, and the conditional update makes simultaneous re-opens safe (research R18).
-- [ ] T022 [US1] Add `[HttpPost("{id}/reopen")] public async Task<ActionResult<TicketDetailDto>> Reopen(string id, [FromForm] ReopenTicketRequest request, CancellationToken cancellationToken)` to `API/Controllers/TicketsController.cs`, calling `ticketService.ReopenAsync` and returning `Ok(...)`. Comment: `[FromForm]` reads multipart fields, like `multer` fields in Express. **Why:** exposes `POST /api/v1/tickets/{id}/reopen` (contracts/rest-api.md). The controller stays thin.
+- [X] T022 [US1] Add `[HttpPost("{id}/reopen")] public async Task<ActionResult<TicketDetailDto>> Reopen(string id, [FromForm] ReopenTicketRequest request, CancellationToken cancellationToken)` to `API/Controllers/TicketsController.cs`, calling `ticketService.ReopenAsync` and returning `Ok(...)`. Comment: `[FromForm]` reads multipart fields, like `multer` fields in Express. **Why:** exposes `POST /api/v1/tickets/{id}/reopen` (contracts/rest-api.md). The controller stays thin.
 
 ### Front end
 
-- [ ] T023 [P] [US1] In `client/src/api/tickets.js`, add `reopenTicket(ticketId, { reason, images = [] })`, which builds a `FormData` (append `reason`, then each image as `images`) and posts it to `/tickets/${ticketId}/reopen`. Also remove `relatedTicketId?` from the `createTicket` comment.
-- [ ] T024 [P] [US1] In `client/src/components/StatusBadge.jsx`, add `Reopened: { label: 'Re-opened', tone: <a tone not used by other statuses> }`. If `client/src/components/ui/Badge.jsx` has no free tone, add one there, such as `purple`, using Tailwind classes only, with no `px`.
-- [ ] T025 [P] [US1] Add `Reopened: 'Re-opened'` to `STATUS_LABELS` in `client/src/features/tickets/components/TicketActions.jsx`.
-- [ ] T026 [P] [US1] Add `{ value: 'Reopened', label: 'Re-opened' }` to the status filter options in `client/src/features/tickets/components/TicketList.jsx`.
-- [ ] T027 [P] [US1] Add a `Reopened` row ("Re-opened", a distinct color) to `client/src/features/admin/components/StatusBreakdown.jsx` so the dashboard shows its count (FR-107).
-- [ ] T028 [P] [US1] In `client/src/features/tickets/NewTicketPage.jsx`, remove `useSearchParams`, `relatedTo`, the follow-up banner, `relatedTicketId` from the submit, and `'relatedTicketId'` from `FORM_FIELDS`. Update the top comment.
-- [ ] T029 [US1] Create `client/src/features/tickets/components/ReopenDialog.jsx`. It uses the existing `Modal`, with the title "Re-open this ticket" and the explanation "Tell the agent what is still wrong. Your reason is added to the conversation." It has a `Textarea` labelled "Why are you re-opening it?" using `reopenReasonRules`, with `mode: 'onTouched'`, and Cancel and "Re-open ticket" buttons. On submit it calls `reopenTicket`, then `onReopened(updatedTicket)`. Errors go through `applyServerErrors`, and leftover messages appear in a toast. A `422 invalid_transition` shows "This ticket was already re-opened." and calls `onReopened()`.
-- [ ] T030 [US1] In `client/src/features/tickets/TicketDetailPage.jsx`:
+- [X] T023 [P] [US1] In `client/src/api/tickets.js`, add `reopenTicket(ticketId, { reason, images = [] })`, which builds a `FormData` (append `reason`, then each image as `images`) and posts it to `/tickets/${ticketId}/reopen`. Also remove `relatedTicketId?` from the `createTicket` comment.
+- [X] T024 [P] [US1] In `client/src/components/StatusBadge.jsx`, add `Reopened: { label: 'Re-opened', tone: <a tone not used by other statuses> }`. If `client/src/components/ui/Badge.jsx` has no free tone, add one there, such as `purple`, using Tailwind classes only, with no `px`.
+- [X] T025 [P] [US1] Add `Reopened: 'Re-opened'` to `STATUS_LABELS` in `client/src/features/tickets/components/TicketActions.jsx`.
+- [X] T026 [P] [US1] Add `{ value: 'Reopened', label: 'Re-opened' }` to the status filter options in `client/src/features/tickets/components/TicketList.jsx`.
+- [X] T027 [P] [US1] Add a `Reopened` row ("Re-opened", a distinct color) to `client/src/features/admin/components/StatusBreakdown.jsx` so the dashboard shows its count (FR-107).
+- [X] T028 [P] [US1] In `client/src/features/tickets/NewTicketPage.jsx`, remove `useSearchParams`, `relatedTo`, the follow-up banner, `relatedTicketId` from the submit, and `'relatedTicketId'` from `FORM_FIELDS`. Update the top comment.
+- [X] T029 [US1] Create `client/src/features/tickets/components/ReopenDialog.jsx`. It uses the existing `Modal`, with the title "Re-open this ticket" and the explanation "Tell the agent what is still wrong. Your reason is added to the conversation." It has a `Textarea` labelled "Why are you re-opening it?" using `reopenReasonRules`, with `mode: 'onTouched'`, and Cancel and "Re-open ticket" buttons. On submit it calls `reopenTicket`, then `onReopened(updatedTicket)`. Errors go through `applyServerErrors`, and leftover messages appear in a toast. A `422 invalid_transition` shows "This ticket was already re-opened." and calls `onReopened()`.
+- [X] T030 [US1] In `client/src/features/tickets/TicketDetailPage.jsx`:
   - Remove the "Submit a follow-up ticket" `LinkButton` and the "Follow-up to" `Detail`.
   - In the read-only panel, show "This ticket is resolved/closed. If the problem is not fixed, you can re-open it." and, when `ticket.permissions.canReopen`, a "Re-open ticket" button that opens `ReopenDialog`. Its `onReopened` calls `reload()`.
   - Add `{ticket.reopenedAt && <Detail label="Re-opened">…</Detail>}`.

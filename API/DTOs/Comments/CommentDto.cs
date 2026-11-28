@@ -10,4 +10,6 @@ public record CommentDto(
     string AuthorName,
     UserRole AuthorRole,
     string Body,
+    // true when this comment is the reason the customer gave for re-opening the ticket.
+    bool IsReopenReason,
     DateTime CreatedAt);

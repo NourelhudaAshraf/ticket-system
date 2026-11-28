@@ -19,8 +19,8 @@ public record TicketDetailDto(
     DateTime CreatedAt,
     DateTime UpdatedAt,
     string Description,
-    string? RelatedTicketId,
     IReadOnlyList<CommentDto> Comments,
     DateTime? ResolvedAt,
     DateTime? ClosedAt,
+    DateTime? ReopenedAt,
     TicketPermissionsDto Permissions);

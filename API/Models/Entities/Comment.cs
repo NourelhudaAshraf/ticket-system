@@ -22,5 +22,8 @@ public class Comment
     // Required, 1–5,000 chars.
     public string Body { get; set; } = string.Empty;
 
+    // true only for the comment saved by a re-open (data-model.md), so the conversation can label it.
+    public bool IsReopenReason { get; set; }
+
     public DateTime CreatedAt { get; set; }
 }

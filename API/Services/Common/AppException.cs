@@ -42,7 +42,7 @@ public class AppException(int status, string code, string message, IDictionary<s
 
     public static AppException TicketReadOnly() =>
         new(StatusCodes.Status422UnprocessableEntity, "ticket_read_only",
-            "Resolved and closed tickets cannot be commented on.");
+            "Resolved and closed tickets cannot be commented on. Re-open the ticket to continue.");
 
     public static AppException CategoryDeleted() =>
         new(StatusCodes.Status422UnprocessableEntity, "category_deleted", "This category is no longer available.");

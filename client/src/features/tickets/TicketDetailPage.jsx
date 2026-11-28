@@ -1,8 +1,7 @@
-import { useEffect } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { useEffect, useState } from 'react'
+import { useNavigate, useParams } from 'react-router'
 import { getTicket } from '../../api/tickets.js'
-import { useAuth } from '../../auth/useAuth.js'
-import LinkButton from '../../components/ui/LinkButton.jsx'
+import Button from '../../components/ui/Button.jsx'
 import Skeleton from '../../components/ui/Skeleton.jsx'
 import { useToast } from '../../components/ui/useToast.js'
 import { useApi } from '../../hooks/useApi.js'
@@ -10,6 +9,7 @@ import { formatDateTime } from '../../utils/format.js'
 import NotFoundPage from '../common/NotFoundPage.jsx'
 import CommentForm from './components/CommentForm.jsx'
 import Conversation from './components/Conversation.jsx'
+import ReopenDialog from './components/ReopenDialog.jsx'
 import TicketActions from './components/TicketActions.jsx'
 import TicketHeader from './components/TicketHeader.jsx'
 
@@ -18,10 +18,10 @@ import TicketHeader from './components/TicketHeader.jsx'
 // ticket.permissions (computed by the API), so the page never guesses.
 export default function TicketDetailPage() {
   const { id } = useParams()
-  const { user } = useAuth()
   const navigate = useNavigate()
   const toast = useToast()
   const { data: ticket, loading, error, reload } = useApi(() => getTicket(id), [id])
+  const [reopenOpen, setReopenOpen] = useState(false)
 
   // After a status/priority/reassign change. If a reassignment moved the ticket out of this user's
   // reach (another agent, a category they're not in), go back to the queue instead of showing 404.
@@ -62,15 +62,30 @@ export default function TicketDetailPage() {
         ) : readOnly ? (
           <div className="mt-6 flex flex-col gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 md:flex-row md:items-center md:justify-between">
             <p className="text-sm text-slate-600">
-              This ticket is {ticket.status === 'Resolved' ? 'resolved' : 'closed'} and can no longer be replied to.
+              This ticket is {ticket.status === 'Resolved' ? 'resolved' : 'closed'}.
+              {ticket.permissions.canReopen
+                ? ' If the problem is not fixed, you can re-open it.'
+                : ' The customer can re-open it if the problem is not fixed.'}
             </p>
-            {user.role === 'Customer' && (
-              <LinkButton to={`/tickets/new?relatedTo=${ticket.id}`} className="shrink-0">
-                Submit a follow-up ticket
-              </LinkButton>
+            {ticket.permissions.canReopen && (
+              <Button onClick={() => setReopenOpen(true)} className="shrink-0">
+                Re-open ticket
+              </Button>
             )}
           </div>
         ) : null}
+
+        {ticket.permissions.canReopen && (
+          <ReopenDialog
+            ticketId={ticket.id}
+            open={reopenOpen}
+            onClose={() => setReopenOpen(false)}
+            onReopened={() => {
+              setReopenOpen(false)
+              reload()
+            }}
+          />
+        )}
       </div>
 
       <div className="space-y-6 lg:sticky lg:top-6 lg:h-fit">
@@ -86,13 +101,7 @@ export default function TicketDetailPage() {
             <Detail label="Last updated">{formatDateTime(ticket.updatedAt)}</Detail>
             {ticket.resolvedAt && <Detail label="Resolved">{formatDateTime(ticket.resolvedAt)}</Detail>}
             {ticket.closedAt && <Detail label="Closed">{formatDateTime(ticket.closedAt)}</Detail>}
-            {ticket.relatedTicketId && (
-              <Detail label="Follow-up to">
-                <Link to={`/tickets/${ticket.relatedTicketId}`} className="font-mono break-all text-indigo-600 hover:text-indigo-800">
-                  {ticket.relatedTicketId}
-                </Link>
-              </Detail>
-            )}
+            {ticket.reopenedAt && <Detail label="Re-opened">{formatDateTime(ticket.reopenedAt)}</Detail>}
           </dl>
         </aside>
       </div>

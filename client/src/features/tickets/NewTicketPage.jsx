@@ -1,5 +1,5 @@
 import { useForm } from 'react-hook-form'
-import { Link, useNavigate, useSearchParams } from 'react-router'
+import { useNavigate } from 'react-router'
 import { listCategories } from '../../api/categories.js'
 import { createTicket } from '../../api/tickets.js'
 import { useAuth } from '../../auth/useAuth.js'
@@ -13,17 +13,15 @@ import { useToast } from '../../components/ui/useToast.js'
 import { useApi } from '../../hooks/useApi.js'
 
 const PRIORITIES = ['Low', 'Medium', 'High', 'Urgent']
-const FORM_FIELDS = ['title', 'description', 'categoryId', 'priority', 'relatedTicketId']
+const FORM_FIELDS = ['title', 'description', 'categoryId', 'priority']
 
-// /tickets/new?relatedTo=<id> — submit a ticket, optionally as a follow-up to an earlier one.
-// Same limits as the API: title ≤ 150, description ≤ 5,000, a category.
+// /tickets/new — submit a ticket. Same limits as the API: title ≤ 150, description ≤ 5,000, a category.
+// A problem that comes back on an old ticket is handled by re-opening that ticket, not here.
 // On an error the typed values stay in the form (react-hook-form keeps them).
 export default function NewTicketPage() {
   const { user } = useAuth()
   const navigate = useNavigate()
   const toast = useToast()
-  const [searchParams] = useSearchParams()
-  const relatedTo = searchParams.get('relatedTo')
   const categories = useApi(listCategories)
 
   const {
@@ -37,7 +35,7 @@ export default function NewTicketPage() {
 
   async function onSubmit(values) {
     try {
-      const ticket = await createTicket({ ...values, relatedTicketId: relatedTo })
+      const ticket = await createTicket(values)
       toast.success('Your ticket was submitted.')
       navigate(`/tickets/${ticket.id}`)
     } catch (error) {
@@ -45,7 +43,7 @@ export default function NewTicketPage() {
       let shown = false
       for (const [field, messages] of Object.entries(error.errors)) {
         if (FORM_FIELDS.includes(field)) {
-          setError(field === 'relatedTicketId' ? 'root' : field, { message: messages[0] })
+          setError(field, { message: messages[0] })
           shown = true
         }
       }
@@ -62,15 +60,6 @@ export default function NewTicketPage() {
       <UnverifiedBanner />
 
       <h1 className="mb-6 text-2xl font-bold tracking-tight text-slate-900">New ticket</h1>
-
-      {relatedTo && (
-        <p className="mb-4 rounded-xl bg-indigo-50 px-4 py-3 text-sm text-indigo-900">
-          Follow-up to ticket{' '}
-          <Link to={`/tickets/${relatedTo}`} className="font-mono font-medium underline">
-            {relatedTo}
-          </Link>
-        </p>
-      )}
 
       <form
         onSubmit={handleSubmit(onSubmit)}
@@ -122,7 +111,6 @@ export default function NewTicketPage() {
           </Select>
         </div>
 
-        {errors.root && <p className="text-sm text-red-600">{errors.root.message}</p>}
         {categories.error && <p className="text-sm text-red-600">{categories.error.message}</p>}
 
         <div className="flex flex-col-reverse gap-3 md:flex-row md:justify-end">

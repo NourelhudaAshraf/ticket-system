@@ -13,22 +13,32 @@ namespace API.Helpers.Tickets;
 // to unit test; TicketService loads the data and asks these helpers for the answer.
 public static class TicketRules
 {
-    // One step forward at a time: Open → InProgress → Resolved → Closed. Closing is always a manual
-    // action, and a Closed ticket has no next status, so tickets are never reopened (FR-015).
+    // The moves the assigned agent or an admin may make (FR-104): Open → InProgress → Resolved → Closed,
+    // and Reopened → InProgress. Closing is always a manual action. Reopened is never a target here:
+    // only the customer re-opens, through CanReopen below (it needs a reason, so it is its own action).
     public static IReadOnlyList<TicketStatus> AllowedNext(TicketStatus status) => status switch
     {
         TicketStatus.Open => [TicketStatus.InProgress],
         TicketStatus.InProgress => [TicketStatus.Resolved],
         TicketStatus.Resolved => [TicketStatus.Closed],
+        TicketStatus.Reopened => [TicketStatus.InProgress],
         _ => [],
     };
+
+    // The customer's move (FR-102): their own ticket, when it is Resolved or Closed. No time limit and
+    // no limit on how many times.
+    public static bool CanReopen(CurrentUserInfo user, Ticket ticket) =>
+        user.Role == UserRole.Customer
+        && ticket.CustomerId == user.UserId
+        && ticket.Status is TicketStatus.Resolved or TicketStatus.Closed;
 
     // 1 = Low … 4 = Urgent. Stored next to the text priority so "sort by priority" sorts by importance.
     public static int PriorityRank(TicketPriority priority) => (int)priority + 1;
 
-    // Resolved and Closed tickets are read-only for conversation (FR-012, FR-018).
+    // Resolved and Closed tickets are read-only for conversation until the customer re-opens them;
+    // a Reopened ticket can be commented on like an Open one (FR-012, FR-105).
     public static bool CanComment(TicketStatus status) =>
-        status is TicketStatus.Open or TicketStatus.InProgress;
+        status is TicketStatus.Open or TicketStatus.InProgress or TicketStatus.Reopened;
 
     // The MongoDB filter for "tickets this user may see". List and search queries combine their own
     // filters with this one (And), never replace it, so no query can return someone else's ticket.
@@ -63,7 +73,7 @@ public static class TicketRules
     {
         if (!CanView(user, ticket))
         {
-            return new TicketPermissionsDto(false, false, false, [], false, false);
+            return new TicketPermissionsDto(false, false, false, [], false, false, false);
         }
 
         // Agents act only on tickets assigned to them; seeing a ticket through a category is read-only.
@@ -79,6 +89,7 @@ public static class TicketRules
             CanChangeStatus: canManage,
             AllowedNextStatuses: canManage ? AllowedNext(ticket.Status) : [],
             CanEditPriority: canManage,
-            CanReassign: canManage);
+            CanReassign: canManage,
+            CanReopen: CanReopen(user, ticket));
     }
 }

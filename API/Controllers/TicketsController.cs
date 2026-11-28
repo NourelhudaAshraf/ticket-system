@@ -63,6 +63,16 @@ public class TicketsController(TicketService ticketService) : ControllerBase
         return Ok(await ticketService.AssignAsync(User.ToCurrentUser(), id, request, cancellationToken));
     }
 
+    // The customer re-opens a Resolved/Closed ticket with a reason. [FromForm] reads multipart form
+    // fields (like multer's req.body in Express) instead of JSON, so images can join later (US3).
+    // 422 invalid_transition when the ticket is not Resolved/Closed; 403 for anyone but its customer.
+    [HttpPost("{id}/reopen")]
+    public async Task<ActionResult<TicketDetailDto>> Reopen(string id, [FromForm] ReopenTicketRequest request,
+        CancellationToken cancellationToken)
+    {
+        return Ok(await ticketService.ReopenAsync(User.ToCurrentUser(), id, request, cancellationToken));
+    }
+
     [HttpPost("{id}/comments")]
     public async Task<ActionResult<CommentDto>> AddComment(string id, AddCommentRequest request,
         CancellationToken cancellationToken)

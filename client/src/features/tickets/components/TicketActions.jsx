@@ -5,9 +5,10 @@ import Select from '../../../components/ui/Select.jsx'
 import { useToast } from '../../../components/ui/useToast.js'
 import ReassignDialog from './ReassignDialog.jsx'
 
-const STATUS_LABELS = { Open: 'Open', InProgress: 'In Progress', Resolved: 'Resolved', Closed: 'Closed' }
+const STATUS_LABELS = { Open: 'Open', InProgress: 'In Progress', Resolved: 'Resolved', Closed: 'Closed', Reopened: 'Re-opened' }
 
-// The button text for moving to each status (one step at a time: Open → In Progress → Resolved → Closed).
+// The button text for moving to each status (one step at a time: Open → In Progress → Resolved → Closed;
+// a Re-opened ticket goes back to In Progress, so it gets the same "Start work" button).
 const STATUS_ACTIONS = {
   InProgress: { label: 'Start work', variant: 'primary' },
   Resolved: { label: 'Mark as resolved', variant: 'primary' },

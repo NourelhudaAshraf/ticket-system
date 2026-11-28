@@ -1,0 +1,78 @@
+import { useId } from 'react'
+import { useForm } from 'react-hook-form'
+import { reopenTicket } from '../../../api/tickets.js'
+import Button from '../../../components/ui/Button.jsx'
+import Modal from '../../../components/ui/Modal.jsx'
+import Textarea from '../../../components/ui/Textarea.jsx'
+import { useToast } from '../../../components/ui/useToast.js'
+import { applyServerErrors, reopenReasonRules } from '../../../utils/validation.js'
+
+// The customer re-opens a Resolved or Closed ticket. A reason is required (10–2,000 characters); it is
+// added to the conversation as their comment, labelled "Re-open reason". After success,
+// onReopened(updatedTicket) lets the page reload.
+export default function ReopenDialog({ ticketId, open, onClose, onReopened }) {
+  const toast = useToast()
+  const formId = useId()
+  const {
+    register,
+    handleSubmit,
+    reset,
+    setError,
+    formState: { errors, isSubmitting },
+  } = useForm({ mode: 'onTouched', defaultValues: { reason: '' } })
+
+  function close() {
+    reset()
+    onClose()
+  }
+
+  async function onSubmit({ reason }) {
+    try {
+      const updated = await reopenTicket(ticketId, { reason: reason.trim() })
+      toast.success('Ticket re-opened. The agent has been told.')
+      reset()
+      onReopened(updated)
+    } catch (error) {
+      // Someone (e.g. another tab) re-opened it already, so the page just needs to reload.
+      if (error.code === 'invalid_transition') {
+        toast.error('This ticket was already re-opened.')
+        reset()
+        onReopened()
+        return
+      }
+      applyServerErrors(error, setError, ['reason']).forEach((message) => toast.error(message))
+    }
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={close}
+      title="Re-open this ticket"
+      footer={
+        <>
+          <Button variant="secondary" onClick={close} disabled={isSubmitting}>
+            Cancel
+          </Button>
+          <Button type="submit" form={formId} loading={isSubmitting}>
+            Re-open ticket
+          </Button>
+        </>
+      }
+    >
+      <form id={formId} onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
+        <p className="text-sm text-slate-600">
+          Tell the agent what is still wrong. Your reason is added to the conversation.
+        </p>
+        <Textarea
+          label="Why are you re-opening it?"
+          rows={5}
+          maxLength={2000}
+          placeholder="For example: the error came back this morning when I tried to log in."
+          error={errors.reason?.message}
+          {...register('reason', reopenReasonRules)}
+        />
+      </form>
+    </Modal>
+  )
+}

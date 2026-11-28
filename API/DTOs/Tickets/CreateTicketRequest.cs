@@ -10,6 +10,4 @@ public record CreateTicketRequest(
     // Must exist and not be deleted; checked in TicketService.
     [Required] string CategoryId,
     // Optional; left out = Medium.
-    TicketPriority Priority = TicketPriority.Medium,
-    // Optional follow-up; must be another ticket of the same customer (checked in TicketService).
-    string? RelatedTicketId = null);
+    TicketPriority Priority = TicketPriority.Medium);

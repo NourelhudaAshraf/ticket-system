@@ -12,10 +12,12 @@ using MongoDB.Driver;
 namespace API.Services.Tickets;
 
 // Ticket use cases: create, read, list, comment, status, priority, reassign. Holds the database calls; who may do what
-// comes from TicketRules, and the response shapes from TicketMapper.
+// comes from TicketRules, and the response shapes from TicketMapper. After each successful change it tells the
+// publisher what happened, which sends the emails and notifications (research R25).
 public class TicketService(
     MongoDbContext db,
     TimeProvider time,
+    TicketEventPublisher publisher,
     ILogger<TicketService> logger)
 {
     private DateTime UtcNow => time.GetUtcNow().UtcDateTime;
@@ -45,18 +47,6 @@ public class TicketService(
             throw AppException.CategoryDeleted();
         }
 
-        var relatedTicketId = string.IsNullOrWhiteSpace(request.RelatedTicketId) ? null : request.RelatedTicketId.Trim();
-        if (relatedTicketId is not null)
-        {
-            var ownsRelated = ObjectId.TryParse(relatedTicketId, out _)
-                && await db.Tickets.Find(t => t.Id == relatedTicketId && t.CustomerId == user.UserId)
-                    .AnyAsync(cancellationToken);
-            if (!ownsRelated)
-            {
-                throw AppException.Validation("relatedTicketId", "The related ticket must be one of your tickets.");
-            }
-        }
-
         var now = UtcNow;
         var ticket = new Ticket
         {
@@ -68,7 +58,6 @@ public class TicketService(
             Status = TicketStatus.Open,
             CustomerId = user.UserId,
             AssignedAgentId = category.DefaultAgentId,
-            RelatedTicketId = relatedTicketId,
             CreatedAt = now,
             UpdatedAt = now,
         };
@@ -77,6 +66,8 @@ public class TicketService(
 
         logger.LogInformation("Ticket {TicketId} created by {UserId}, assigned to {AgentId}",
             ticket.Id, user.UserId, ticket.AssignedAgentId);
+
+        await publisher.PublishAsync(new TicketEvent(TicketEventKind.Created, ticket, user));
 
         var names = await LoadNamesAsync([ticket], [], cancellationToken);
         return TicketMapper.ToDetail(ticket, [], names, TicketRules.GetPermissions(user, ticket));
@@ -91,7 +82,7 @@ public class TicketService(
         return await BuildDetailAsync(user, ticket, cancellationToken);
     }
 
-    // Moves the ticket one step: Open → InProgress → Resolved → Closed (FR-015). Only the assigned
+    // Moves the ticket one step: Open → InProgress → Resolved → Closed, or Reopened → InProgress (FR-104). Only the assigned
     // agent or an admin may do it; any other step answers 422 with the allowed next status.
     public async Task<TicketDetailDto> ChangeStatusAsync(CurrentUserInfo user, string id, ChangeStatusRequest request,
         CancellationToken cancellationToken = default)
@@ -124,6 +115,72 @@ public class TicketService(
         logger.LogInformation("Ticket {TicketId} status {From} → {To} by {UserId}",
             ticket.Id, ticket.Status, status, user.UserId);
 
+        // `ticket` is the copy loaded before the update, so its Status is the old one.
+        await publisher.PublishAsync(
+            new TicketEvent(TicketEventKind.StatusChanged, updated, user, PreviousStatus: ticket.Status));
+
+        return await BuildDetailAsync(user, updated, cancellationToken);
+    }
+
+    // FR-102–FR-105: the customer re-opens their Resolved or Closed ticket with a reason. The reason is
+    // saved as a comment FIRST, then the status changes — so a failure in between never leaves a
+    // Re-opened ticket without a reason; the customer just sees their reason and can try again (R18).
+    public async Task<TicketDetailDto> ReopenAsync(CurrentUserInfo user, string id, ReopenTicketRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var ticket = await FindVisibleAsync(user, id, cancellationToken);
+
+        if (!TicketRules.CanReopen(user, ticket))
+        {
+            // Their own ticket in the wrong status (e.g. still Open) is a rule problem (422);
+            // anyone else (an agent, an admin) may not re-open at all (403).
+            var ownsTicket = user.Role == UserRole.Customer && ticket.CustomerId == user.UserId;
+            throw ownsTicket ? AppException.InvalidTransition([]) : AppException.Forbidden();
+        }
+
+        // [StringLength] counted spaces too; "          x" must not pass as 10 characters.
+        var reason = request.Reason.Trim();
+        if (reason.Length < 10)
+        {
+            throw AppException.Validation("reason", "Tell us why you are re-opening the ticket (at least 10 characters).");
+        }
+
+        var now = UtcNow;
+        var comment = new Comment
+        {
+            TicketId = ticket.Id,
+            AuthorId = user.UserId,
+            Body = reason,
+            IsReopenReason = true,
+            CreatedAt = now,
+        };
+        await db.Comments.InsertOneAsync(comment, cancellationToken: cancellationToken);
+
+        // The filter also requires Resolved/Closed, so if two re-opens arrive at the same moment only
+        // the first one matches; the second finds nothing to update (spec edge case).
+        var f = Builders<Ticket>.Filter;
+        var updated = await db.Tickets.FindOneAndUpdateAsync(
+            f.And(
+                f.Eq(t => t.Id, ticket.Id),
+                f.In(t => t.Status, [TicketStatus.Resolved, TicketStatus.Closed])),
+            Builders<Ticket>.Update
+                .Set(t => t.Status, TicketStatus.Reopened)
+                .Set(t => t.ReopenedAt, now)
+                .Set(t => t.UpdatedAt, now),
+            new FindOneAndUpdateOptions<Ticket> { ReturnDocument = ReturnDocument.After },
+            cancellationToken);
+
+        if (updated is null)
+        {
+            // Someone re-opened it first: remove our reason so the conversation has no orphan comment.
+            await db.Comments.DeleteOneAsync(c => c.Id == comment.Id, CancellationToken.None);
+            throw AppException.InvalidTransition([]);
+        }
+
+        logger.LogInformation("Ticket {TicketId} re-opened by {UserId}", ticket.Id, user.UserId);
+
+        await publisher.PublishAsync(new TicketEvent(TicketEventKind.Reopened, updated, user, Text: reason));
+
         return await BuildDetailAsync(user, updated, cancellationToken);
     }
 
@@ -145,6 +202,8 @@ public class TicketService(
                 .Set(t => t.Priority, priority)
                 .Set(t => t.PriorityRank, TicketRules.PriorityRank(priority)),
             cancellationToken);
+
+        await publisher.PublishAsync(new TicketEvent(TicketEventKind.PriorityChanged, updated, user));
 
         return await BuildDetailAsync(user, updated, cancellationToken);
     }
@@ -187,6 +246,13 @@ public class TicketService(
 
         logger.LogInformation("Ticket {TicketId} reassigned to {AgentId} in category {CategoryId} by {UserId}",
             ticket.Id, request.AgentId, request.CategoryId, user.UserId);
+
+        // Moving the ticket to another category but keeping the same agent is not a new assignment,
+        // so nobody needs to be told.
+        if (request.AgentId != ticket.AssignedAgentId)
+        {
+            await publisher.PublishAsync(new TicketEvent(TicketEventKind.Assigned, updated, user));
+        }
 
         return await BuildDetailAsync(user, updated, cancellationToken);
     }
@@ -259,7 +325,7 @@ public class TicketService(
         return new PagedResult<TicketSummaryDto>(items, query.Page, query.PageSize, totalCount);
     }
 
-    // Adds a message to the conversation. Resolved and Closed tickets are read-only (FR-018).
+    // Adds a message to the conversation. Resolved and Closed tickets are read-only until re-opened.
     public async Task<CommentDto> AddCommentAsync(CurrentUserInfo user, string id, AddCommentRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -292,6 +358,8 @@ public class TicketService(
             t => t.Id == ticket.Id,
             Builders<Ticket>.Update.Set(t => t.UpdatedAt, now),
             cancellationToken: cancellationToken);
+
+        await publisher.PublishAsync(new TicketEvent(TicketEventKind.Commented, ticket, user, Text: comment.Body));
 
         var names = await LoadNamesAsync([], [comment], cancellationToken);
         return TicketMapper.ToComment(comment, names);

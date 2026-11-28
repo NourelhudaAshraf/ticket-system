@@ -5,6 +5,7 @@ const tones = {
   green: 'bg-green-100 text-green-800',
   orange: 'bg-orange-100 text-orange-800',
   red: 'bg-red-100 text-red-800',
+  purple: 'bg-purple-100 text-purple-800',
 }
 
 // A small colored pill, e.g. for a status or priority.

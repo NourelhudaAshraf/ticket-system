@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 
-// Categorical colors in a fixed order (blue, orange, aqua, yellow), checked for color-blind
+// Categorical colors in a fixed order (blue, orange, aqua, yellow, violet), checked for color-blind
 // separation. Aqua and yellow are low-contrast on white, so every part also has a printed label
 // and a row in the list below — color is never the only way to tell them apart.
 const PARTS = [
@@ -9,6 +9,7 @@ const PARTS = [
   { key: 'InProgress', label: 'In Progress', color: 'bg-[#eb6834]', ink: 'text-white' },
   { key: 'Resolved', label: 'Resolved', color: 'bg-[#1baf7a]', ink: 'text-slate-950' },
   { key: 'Closed', label: 'Closed', color: 'bg-[#eda100]', ink: 'text-slate-950' },
+  { key: 'Reopened', label: 'Re-opened', color: 'bg-[#8b5cf6]', ink: 'text-white' },
 ]
 
 const percent = (count, total) => (total ? Math.round((count / total) * 100) : 0)
