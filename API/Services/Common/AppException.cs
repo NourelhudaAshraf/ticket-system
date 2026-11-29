@@ -58,6 +58,22 @@ public class AppException(int status, string code, string message, IDictionary<s
     public static AppException InvalidCredentials() =>
         new(StatusCodes.Status401Unauthorized, "invalid_credentials", "Email or password is incorrect.");
 
+    // Image storage failed part-way; the already-stored images were removed, so nothing was saved.
+    public static AppException UploadFailed() =>
+        new(StatusCodes.Status503ServiceUnavailable, "upload_failed",
+            "We could not store your images. Nothing was saved. Please try again.");
+
+    // The whole request was over the 30 MB limit, so it was cut off before being read.
+    public static AppException RequestTooLarge() =>
+        new(StatusCodes.Status413PayloadTooLarge, "request_too_large",
+            "The upload is too large. Attach up to 5 images of at most 5 MB each.");
+
+    // Every problem with the chosen images, under errors.images, so the form can list them all.
+    // The first one doubles as the main message.
+    public static AppException ImagesInvalid(IReadOnlyList<string> messages) =>
+        new(StatusCodes.Status400BadRequest, "validation_failed", messages[0],
+            new Dictionary<string, object?> { ["errors"] = new Dictionary<string, string[]> { ["images"] = [.. messages] } });
+
     // A business-rule problem with one input field. Uses the same shape as automatic data-annotation
     // errors ({ errors: { field: [messages] } }), so the client shows both the same way.
     public static AppException Validation(string field, string message) =>

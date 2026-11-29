@@ -23,12 +23,22 @@ public class TicketsController(TicketService ticketService) : ControllerBase
         return Ok(await ticketService.ListAsync(User.ToCurrentUser(), query, cancellationToken));
     }
 
-    // JSON body. Answers 201 with a Location header pointing at GET /api/v1/tickets/{id}.
+    // The three posts that can carry images (create, comment, re-open) are multipart/form-data:
+    // text fields plus 0–5 files in the "images" part — like multer in Express. [FromForm] reads both;
+    // images is an empty list when no files are sent. The size limit (30 MB = 5 × 5 MB + the text)
+    // cuts off an oversized upload before it is read into memory (research R22, R23); it then
+    // answers 413 request_too_large via ApiExceptionHandler.
+    private const long MaxUploadBytes = 30 * 1024 * 1024;
+
+    // Answers 201 with a Location header pointing at GET /api/v1/tickets/{id}.
     [HttpPost]
-    public async Task<ActionResult<TicketDetailDto>> Create(CreateTicketRequest request,
-        CancellationToken cancellationToken)
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(MaxUploadBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = MaxUploadBytes)]
+    public async Task<ActionResult<TicketDetailDto>> Create([FromForm] CreateTicketRequest request,
+        [FromForm] List<IFormFile> images, CancellationToken cancellationToken)
     {
-        var ticket = await ticketService.CreateAsync(User.ToCurrentUser(), request, cancellationToken);
+        var ticket = await ticketService.CreateAsync(User.ToCurrentUser(), request, images, cancellationToken);
         return CreatedAtAction(nameof(Get), new { id = ticket.Id }, ticket);
     }
 
@@ -63,21 +73,27 @@ public class TicketsController(TicketService ticketService) : ControllerBase
         return Ok(await ticketService.AssignAsync(User.ToCurrentUser(), id, request, cancellationToken));
     }
 
-    // The customer re-opens a Resolved/Closed ticket with a reason. [FromForm] reads multipart form
-    // fields (like multer's req.body in Express) instead of JSON, so images can join later (US3).
+    // The customer re-opens a Resolved/Closed ticket with a reason and optional images.
     // 422 invalid_transition when the ticket is not Resolved/Closed; 403 for anyone but its customer.
     [HttpPost("{id}/reopen")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(MaxUploadBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = MaxUploadBytes)]
     public async Task<ActionResult<TicketDetailDto>> Reopen(string id, [FromForm] ReopenTicketRequest request,
-        CancellationToken cancellationToken)
+        [FromForm] List<IFormFile> images, CancellationToken cancellationToken)
     {
-        return Ok(await ticketService.ReopenAsync(User.ToCurrentUser(), id, request, cancellationToken));
+        return Ok(await ticketService.ReopenAsync(User.ToCurrentUser(), id, request, images, cancellationToken));
     }
 
+    // Text, images, or both.
     [HttpPost("{id}/comments")]
-    public async Task<ActionResult<CommentDto>> AddComment(string id, AddCommentRequest request,
-        CancellationToken cancellationToken)
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(MaxUploadBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = MaxUploadBytes)]
+    public async Task<ActionResult<CommentDto>> AddComment(string id, [FromForm] AddCommentRequest request,
+        [FromForm] List<IFormFile> images, CancellationToken cancellationToken)
     {
-        var comment = await ticketService.AddCommentAsync(User.ToCurrentUser(), id, request, cancellationToken);
+        var comment = await ticketService.AddCommentAsync(User.ToCurrentUser(), id, request, images, cancellationToken);
         return StatusCode(StatusCodes.Status201Created, comment);
     }
 }

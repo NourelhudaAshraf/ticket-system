@@ -191,8 +191,8 @@ but are exempt from the rule.
 
 ### Back end
 
-- [ ] T037 [P] [US3] Create `API/Services/Settings/CloudinaryOptions.cs`: `public class CloudinaryOptions { public const string SectionName = "Cloudinary"; public string CloudName … ApiKey … ApiSecret … }` (all `= string.Empty`), commented like `SmtpOptions`. **Why:** typed settings filled from configuration and user secrets (options pattern, like `SmtpOptions`). It stays in `Services/Settings/` because we avoid an `Options` namespace.
-- [ ] T038 [P] [US3] Create `API/Models/Entities/Attachment.cs` with fields from data-model.md:
+- [X] T037 [P] [US3] Create `API/Services/Settings/CloudinaryOptions.cs`: `public class CloudinaryOptions { public const string SectionName = "Cloudinary"; public string CloudName … ApiKey … ApiSecret … }` (all `= string.Empty`), commented like `SmtpOptions`. **Why:** typed settings filled from configuration and user secrets (options pattern, like `SmtpOptions`). It stays in `Services/Settings/` because we avoid an `Options` namespace.
+- [X] T038 [P] [US3] Create `API/Models/Entities/Attachment.cs` with fields from data-model.md:
   - `PublicId` (string)
   - `FileName` (string, "original name, trimmed, max 255 chars")
   - `ContentType` (string, "`image/jpeg` or `image/png`, decided from the file's bytes")
@@ -202,38 +202,38 @@ but are exempt from the rule.
   - `UploadedAt` (DateTime UTC)
 
   No `[BsonId]`, because it is embedded. **Why:** the image info stored inside a ticket or comment. It has no collection of its own, since it is never queried alone. The URL is not stored; it is signed per response (research R21).
-- [ ] T039 [US3] Add `public List<Attachment> Attachments { get; set; } = [];` to `API/Models/Entities/Ticket.cs` with the comment "0–5 description images". **Why:** description images belong to the ticket document (FR-110).
-- [ ] T040 [US3] Add `public List<Attachment> Attachments { get; set; } = [];` to `API/Models/Entities/Comment.cs` with the comment "0–5 images". **Why:** comment and re-open images belong to their comment (FR-110).
-- [ ] T041 [P] [US3] Create `API/DTOs/Attachments/AttachmentDto.cs`: `public record AttachmentDto(string FileName, string ContentType, long SizeBytes, int Width, int Height, string Url, string ThumbnailUrl);`. **Why:** the response shape from contracts/rest-api.md. It holds signed URLs and never the Cloudinary public id or secret.
-- [ ] T042 [US3] Add `IReadOnlyList<AttachmentDto> Attachments` after `Description` in `API/DTOs/Tickets/TicketDetailDto.cs`. **Why:** the detail page shows description images (contract).
-- [ ] T043 [US3] Add `IReadOnlyList<AttachmentDto> Attachments` after `IsReopenReason` in `API/DTOs/Comments/CommentDto.cs`. **Why:** the conversation shows comment images (contract).
-- [ ] T044 [US3] In `API/DTOs/Comments/AddCommentRequest.cs`, change to `public record AddCommentRequest([StringLength(5000, ErrorMessage = "Messages can be up to 5,000 characters.")] string? Body);`. The comment should say it arrives as form fields and that "text or at least one image" is checked in `TicketService`. **Why:** the body may be empty when images are attached (FR-115, data-model.md "0–5,000 chars when at least one image is attached").
-- [ ] T045 [P] [US3] Create `API/Helpers/Attachments/ImageFileRules.cs`, a static class with:
+- [X] T039 [US3] Add `public List<Attachment> Attachments { get; set; } = [];` to `API/Models/Entities/Ticket.cs` with the comment "0–5 description images". **Why:** description images belong to the ticket document (FR-110).
+- [X] T040 [US3] Add `public List<Attachment> Attachments { get; set; } = [];` to `API/Models/Entities/Comment.cs` with the comment "0–5 images". **Why:** comment and re-open images belong to their comment (FR-110).
+- [X] T041 [P] [US3] Create `API/DTOs/Attachments/AttachmentDto.cs`: `public record AttachmentDto(string FileName, string ContentType, long SizeBytes, int Width, int Height, string Url, string ThumbnailUrl);`. **Why:** the response shape from contracts/rest-api.md. It holds signed URLs and never the Cloudinary public id or secret.
+- [X] T042 [US3] Add `IReadOnlyList<AttachmentDto> Attachments` after `Description` in `API/DTOs/Tickets/TicketDetailDto.cs`. **Why:** the detail page shows description images (contract).
+- [X] T043 [US3] Add `IReadOnlyList<AttachmentDto> Attachments` after `IsReopenReason` in `API/DTOs/Comments/CommentDto.cs`. **Why:** the conversation shows comment images (contract).
+- [X] T044 [US3] In `API/DTOs/Comments/AddCommentRequest.cs`, change to `public record AddCommentRequest([StringLength(5000, ErrorMessage = "Messages can be up to 5,000 characters.")] string? Body);`. The comment should say it arrives as form fields and that "text or at least one image" is checked in `TicketService`. **Why:** the body may be empty when images are attached (FR-115, data-model.md "0–5,000 chars when at least one image is attached").
+- [X] T045 [P] [US3] Create `API/Helpers/Attachments/ImageFileRules.cs`, a static class with:
   - `MaxFiles = 5` and `MaxBytes = 5 * 1024 * 1024`;
   - `public static string? DetectContentType(ReadOnlySpan<byte> header)`, returning `"image/jpeg"` for `FF D8 FF`, `"image/png"` for `89 50 4E 47 0D 0A 1A 0A`, else null;
   - `public static async Task<IReadOnlyList<string>> ValidateAsync(IReadOnlyList<IFormFile> files)`, which checks count first ("You can attach up to 5 images."), then each file: size 0 → "{name} is empty.", > MaxBytes → "{name} is larger than 5 MB.", and the first 8 bytes read through `OpenReadStream` → "{name} is not allowed. Only JPG and PNG images can be attached." (`name` = `Path.GetFileName(file.FileName)`).
 
   **Why:** the server-side upload checks for count, size and real type, done before anything is stored (constitution II, FR-111–FR-113, research R22). It never trusts the extension or the browser's Content-Type.
-- [ ] T046 [P] [US3] Create `API/Services/Attachments/IImageStorage.cs`, containing `public record StoredImage(string PublicId, int Width, int Height);` and an interface with:
+- [X] T046 [P] [US3] Create `API/Services/Attachments/IImageStorage.cs`, containing `public record StoredImage(string PublicId, int Width, int Height);` and an interface with:
   - `Task<StoredImage> UploadAsync(Stream content, string folder, CancellationToken ct)`
   - `Task DeleteAsync(string publicId)`
   - `string GetUrl(string publicId)`
   - `string GetThumbnailUrl(string publicId)`
 
   **Why:** like `IEmailSender`, the app depends on "something that stores images", not on Cloudinary itself, so the provider can be swapped in `Program.cs`.
-- [ ] T047 [US3] Create `API/Services/Attachments/CloudinaryImageStorage.cs`, implementing `IImageStorage` with a `Cloudinary` client built from `IOptions<CloudinaryOptions>` (`new Account(CloudName, ApiKey, ApiSecret)`, `Api.Secure = true`):
+- [X] T047 [US3] Create `API/Services/Attachments/CloudinaryImageStorage.cs`, implementing `IImageStorage` with a `Cloudinary` client built from `IOptions<CloudinaryOptions>` (`new Account(CloudName, ApiKey, ApiSecret)`, `Api.Secure = true`):
   - **Upload**: `ImageUploadParams { File = new FileDescription(Guid.NewGuid().ToString("N"), stream), Folder = folder, Type = "authenticated", UniqueFilename = true, Overwrite = false }`, via `UploadAsync`. Throw `InvalidOperationException` when `result.Error != null`.
   - **Delete**: `DestroyAsync(new DeletionParams(publicId) { Type = "authenticated", ResourceType = ResourceType.Image })`.
   - **URLs**: `cloudinary.Api.UrlImgUp.Type("authenticated").Signed(true).Secure(true)`, with `.Transform(new Transformation().Width(320).Height(240).Crop("fill"))` for thumbnails, then `.BuildUrl(publicId)`.
 
   **Why:** stores images privately on Cloudinary. Only signed URLs work, and the API hands them out only to users who can see the ticket (FR-114, research R21). The secret never leaves the server.
-- [ ] T048 [P] [US3] Add these to `API/Services/Common/AppException.cs`:
+- [X] T048 [P] [US3] Add these to `API/Services/Common/AppException.cs`:
   - `UploadFailed()` → 503 `upload_failed`, "We could not store your images. Nothing was saved. Please try again."
   - `RequestTooLarge()` → 413 `request_too_large`, "The upload is too large. Attach up to 5 images of at most 5 MB each."
   - `ImagesInvalid(IReadOnlyList<string> messages)` → 400 `validation_failed`, with message = first message and `errors = { images: messages }`
 
   **Why:** the documented error codes from contracts/rest-api.md, built in one place.
-- [ ] T049 [US3] Create `API/Services/Attachments/AttachmentService.cs` (primary constructor `IImageStorage storage, TimeProvider time, ILogger<AttachmentService> logger`) with:
+- [X] T049 [US3] Create `API/Services/Attachments/AttachmentService.cs` (primary constructor `IImageStorage storage, TimeProvider time, ILogger<AttachmentService> logger`) with:
   - `public async Task<List<Attachment>> SaveAsync(IReadOnlyList<IFormFile> files, string folder, string uploaderId, CancellationToken ct)`:
     1. return `[]` if there are no files;
     2. run `ImageFileRules.ValidateAsync`, and throw `ImagesInvalid` if there are any messages;
@@ -242,21 +242,21 @@ but are exempt from the rule.
   - `public async Task DeleteAsync(IEnumerable<Attachment> attachments)`: best effort, logging each failure with the public id only.
 
   **Why:** "all images stored, or none" (FR-116, research R21). It is a service because it calls external storage.
-- [ ] T050 [US3] In `API/Helpers/Tickets/TicketMapper.cs`, add an `IImageStorage storage` parameter to `ToDetail` and `ToComment`, and a private `ToAttachment(Attachment a, IImageStorage storage)` that builds `AttachmentDto` with `storage.GetUrl`/`GetThumbnailUrl`. Map `ticket.Attachments` and `comment.Attachments`. **Why:** signed URLs are created only when building a response for someone who already passed the ticket's view check (FR-114). Signing is pure computation, with no network call, so the mapper stays DB-free.
-- [ ] T051 [US3] In `API/Services/Tickets/TicketService.cs`, inject `AttachmentService attachments` and `IImageStorage storage`, and pass `storage` to every `TicketMapper` call. Then:
+- [X] T050 [US3] In `API/Helpers/Tickets/TicketMapper.cs`, add an `IImageStorage storage` parameter to `ToDetail` and `ToComment`, and a private `ToAttachment(Attachment a, IImageStorage storage)` that builds `AttachmentDto` with `storage.GetUrl`/`GetThumbnailUrl`. Map `ticket.Attachments` and `comment.Attachments`. **Why:** signed URLs are created only when building a response for someone who already passed the ticket's view check (FR-114). Signing is pure computation, with no network call, so the mapper stays DB-free.
+- [X] T051 [US3] In `API/Services/Tickets/TicketService.cs`, inject `AttachmentService attachments` and `IImageStorage storage`, and pass `storage` to every `TicketMapper` call. Then:
   - **`CreateAsync`**: add a parameter `IReadOnlyList<IFormFile> images`. After the category check, set `var ticketId = ObjectId.GenerateNewId().ToString();`, run `SaveAsync(images, $"tickets/{ticketId}", user.UserId, ct)`, and set `Id = ticketId, Attachments = saved` on the new ticket. Wrap `InsertOneAsync` in try/catch: on failure, `await attachments.DeleteAsync(saved)` and rethrow.
   - **`AddCommentAsync`**: add `images`. If `string.IsNullOrWhiteSpace(request.Body) && images.Count == 0`, throw `Validation("body", "Write a message or attach an image.")`. Save the images to `tickets/{ticket.Id}`. Set `Body = request.Body?.Trim() ?? ""` and `Attachments`. Delete the images if the insert fails.
   - **`ReopenAsync`**: add `images` and save them onto the reason comment. Also delete them when the insert fails or the conditional update loses the race.
 
   **Why:** attaches images to the three posts while keeping each post all-or-nothing (FR-110, FR-115, FR-116). The ticket id is generated first so the Cloudinary folder is known before the ticket exists (research R21).
-- [ ] T052 [US3] In `API/Controllers/TicketsController.cs`, change `Create`, `AddComment` and `Reopen` to take `[FromForm] … request, [FromForm] List<IFormFile> images` (an empty list when no files are sent) and pass `images` to the service. On those three actions add:
+- [X] T052 [US3] In `API/Controllers/TicketsController.cs`, change `Create`, `AddComment` and `Reopen` to take `[FromForm] … request, [FromForm] List<IFormFile> images` (an empty list when no files are sent) and pass `images` to the service. On those three actions add:
   - `[Consumes("multipart/form-data")]`
   - `[RequestSizeLimit(30 * 1024 * 1024)]`
   - `[RequestFormLimits(MultipartBodyLengthLimit = 30 * 1024 * 1024)]`
 
   Comment: like `multer` in Express; 30 MB = 5 × 5 MB + text. **Why:** the multipart contract from contracts/rest-api.md. The size limit cuts off oversized uploads before they are read into memory (research R22, R23).
-- [ ] T053 [US3] In `API/Controllers/Infrastructure/ApiExceptionHandler.cs`, add a branch before the generic one: `exception is BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge }` → use `AppException.RequestTooLarge()`'s status, code and message, and log a warning. **Why:** without it, a too-big upload would surface as a 500 "Something went wrong" instead of the documented `413 request_too_large`.
-- [ ] T054 [US3] In `API/Program.cs`:
+- [X] T053 [US3] In `API/Controllers/Infrastructure/ApiExceptionHandler.cs`, add a branch before the generic one: `exception is BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge }` → use `AppException.RequestTooLarge()`'s status, code and message, and log a warning. **Why:** without it, a too-big upload would surface as a 500 "Something went wrong" instead of the documented `413 request_too_large`.
+- [X] T054 [US3] In `API/Program.cs`:
   - add `builder.Services.Configure<CloudinaryOptions>(builder.Configuration.GetSection(CloudinaryOptions.SectionName));`
   - add `builder.Services.AddSingleton<IImageStorage, CloudinaryImageStorage>();` (one Cloudinary client, thread-safe, like `MongoClient`)
   - add `builder.Services.AddScoped<AttachmentService>();`
@@ -266,8 +266,8 @@ but are exempt from the rule.
 
 ### Front end
 
-- [ ] T055 [P] [US3] In `client/src/api/tickets.js`, `createTicket({ title, description, categoryId, priority, images = [] })` and `addComment(ticketId, { body, images = [] })` now build `FormData` (each file appended as `images`). Update the calling code in later tasks. Do not set `Content-Type` by hand; axios adds the multipart boundary.
-- [ ] T056 [P] [US3] Create `client/src/components/ui/ImagePicker.jsx`, a controlled component (`value` is a file array, plus `onChange` and `error`). It has:
+- [X] T055 [P] [US3] In `client/src/api/tickets.js`, `createTicket({ title, description, categoryId, priority, images = [] })` and `addComment(ticketId, { body, images = [] })` now build `FormData` (each file appended as `images`). Update the calling code in later tasks. Do not set `Content-Type` by hand; axios adds the multipart boundary.
+- [X] T056 [P] [US3] Create `client/src/components/ui/ImagePicker.jsx`, a controlled component (`value` is a file array, plus `onChange` and `error`). It has:
   - a "Add images" button (≥ 2.75rem tall) that opens a hidden `<input type="file" accept="image/jpeg,image/png" multiple>`;
   - drag-and-drop on wider screens;
   - thumbnails from `URL.createObjectURL`, revoked on remove/unmount, each with a remove button;
@@ -275,12 +275,12 @@ but are exempt from the rule.
   - immediate validation with `validateImages` from `utils/validation.js`: rejected files are not added, and their messages are shown under the picker.
 
   Use rem/Tailwind only.
-- [ ] T057 [P] [US3] Create `client/src/components/ui/ImageGallery.jsx`. It renders `attachments` as a responsive grid of `thumbnailUrl` buttons (`alt` = file name, width/height from the DTO to avoid layout jumps). Clicking one opens the existing `Modal` with the full `url` image, scaled to fit the screen. It renders nothing for an empty list.
-- [ ] T058 [US3] In `client/src/features/tickets/NewTicketPage.jsx`, add an `ImagePicker` under Description (react-hook-form `Controller` or `useState`) labelled "Screenshots (optional)", and send `images` with `createTicket`. Show `errors.images` from the server under the picker. Show `upload_failed` and `request_too_large` messages in the form.
-- [ ] T059 [US3] In `client/src/features/tickets/components/CommentForm.jsx`, add an `ImagePicker`. The body is valid when it has text **or** images are chosen (`commentRules(hasImages)`). Send `{ body, images }` and clear both after success.
-- [ ] T060 [US3] In `client/src/features/tickets/components/ReopenDialog.jsx`, add an optional `ImagePicker` ("Add screenshots (optional)") and send its files with `reopenTicket`.
-- [ ] T061 [US3] In `client/src/features/tickets/components/Conversation.jsx`, render `<ImageGallery attachments={c.attachments} />` under each comment's text, and render the text paragraph only when `c.body` is not empty.
-- [ ] T062 [US3] In `client/src/features/tickets/TicketDetailPage.jsx`, render `<ImageGallery attachments={ticket.attachments} />` inside the description section, under the text.
+- [X] T057 [P] [US3] Create `client/src/components/ui/ImageGallery.jsx`. It renders `attachments` as a responsive grid of `thumbnailUrl` buttons (`alt` = file name, width/height from the DTO to avoid layout jumps). Clicking one opens the existing `Modal` with the full `url` image, scaled to fit the screen. It renders nothing for an empty list.
+- [X] T058 [US3] In `client/src/features/tickets/NewTicketPage.jsx`, add an `ImagePicker` under Description (react-hook-form `Controller` or `useState`) labelled "Screenshots (optional)", and send `images` with `createTicket`. Show `errors.images` from the server under the picker. Show `upload_failed` and `request_too_large` messages in the form.
+- [X] T059 [US3] In `client/src/features/tickets/components/CommentForm.jsx`, add an `ImagePicker`. The body is valid when it has text **or** images are chosen (`commentRules(hasImages)`). Send `{ body, images }` and clear both after success.
+- [X] T060 [US3] In `client/src/features/tickets/components/ReopenDialog.jsx`, add an optional `ImagePicker` ("Add screenshots (optional)") and send its files with `reopenTicket`.
+- [X] T061 [US3] In `client/src/features/tickets/components/Conversation.jsx`, render `<ImageGallery attachments={c.attachments} />` under each comment's text, and render the text paragraph only when `c.body` is not empty.
+- [X] T062 [US3] In `client/src/features/tickets/TicketDetailPage.jsx`, render `<ImageGallery attachments={ticket.attachments} />` inside the description section, under the text.
 
 **Checkpoint**: quickstart S3 and S1 step 4 pass. In the Cloudinary console, assets are of type **authenticated**.
 
@@ -424,12 +424,158 @@ but are exempt from the rule.
 
 ---
 
-## Phase 8: Polish & Cross-Cutting Concerns
+## Phase 8: User Story 6 — One department per agent (Priority: P2)
+
+**Goal**: Every agent belongs to exactly one category, which works as their department. Customers and admins have none. A category cannot be deleted while agents other than its default agent are still in it; deleting it leaves the default agent with no department until an admin gives them one. Agents with several categories are converted automatically on startup.
+
+**Independent Test**: quickstart S7.
+
+**Decisions (2026-11-30)**:
+- Stored as one `CategoryId` on the user, replacing the `CategoryIds` list.
+- Deleting a category is blocked while it has agents other than its default agent.
+- Existing agents keep one category automatically: the one they are default agent of, otherwise the first.
+- Editing a category: its default agent must already be in it. Creating (or restoring) a category: the default agent may be an agent with no department, or one who is not the default agent of their current department, and they move into the new one.
+
+### Documents
+
+- [ ] T105 [US6] Update the 002 documents. **Why:** the code must follow written rules.
+  - `spec.md`: add **User Story 6 – One department per agent** and FR-146–FR-151:
+    - FR-146: every agent belongs to exactly one category (department); customers and admins to none.
+    - FR-147: an agent with no department (only possible after their department was deleted) sees only tickets assigned to them, until an admin gives them one.
+    - FR-148: deleting a category is refused with `422 category_has_agents` while agents other than its default agent belong to it; when it is deleted, its default agent is left with no department.
+    - FR-149: an existing category's default agent must belong to it. A new or restored category's default agent may be an agent with no department, or one who is not the default agent of their current department; they move into the new category.
+    - FR-150: reassigning a ticket means choosing an agent; the ticket's category becomes that agent's department. Agents with no department cannot be chosen.
+    - FR-151: on startup, an agent stored with several categories keeps one: the one they are default agent of, otherwise the first.
+
+    Add edge cases for FR-147 and FR-148. Add FR-016, FR-025 and FR-026 to "Changes to the 001 specification".
+  - `data-model.md`: User gets `categoryId: ObjectId | null` instead of `categoryIds`; describe the startup conversion.
+  - `contracts/rest-api.md`:
+    - user create/update requests and `UserDto` use `categoryId`;
+    - `AgentDto` becomes `{ id, name, categoryId, categoryName, isDefaultAgent }`;
+    - `POST /tickets/{id}/assign` takes only `{ agentId }`;
+    - `DELETE /categories/{id}` can answer `422 category_has_agents`.
+  - `quickstart.md`: add **S7**:
+    1. a multi-category agent from before ends up in one department;
+    2. moving an agent between departments;
+    3. deleting a category that still has agents is refused;
+    4. deleting it after moving them leaves the default agent with no department;
+    5. reassigning moves the ticket to the agent's department.
+
+### Back end
+
+- [ ] T106 [US6] In `API/Models/Entities/User.cs`, replace `List<string> CategoryIds` with `[BsonRepresentation(BsonType.ObjectId)] public string? CategoryId { get; set; }`, commented "The agent's department; null for customers and admins, and for an agent whose department was deleted". **Why:** one department per agent is clearer as one field than as a list limited to one (FR-146).
+- [ ] T107 [US6] In `API/Data/DatabaseInitializer.cs`:
+  - Replace the `CategoryIds` user index with one on `CategoryId`. Drop the old `categoryIds_1` index first, ignoring "index not found".
+  - Add a one-time conversion that runs before the indexes are created:
+    1. read raw `BsonDocument`s from the users collection that still have a `categoryIds` field;
+    2. for each one, pick the category whose `defaultAgentId` is that user (and not deleted), otherwise the first id in the list;
+    3. `$set` `categoryId` and `$unset` `categoryIds`;
+    4. log each converted user id with the kept category.
+
+  **Why:** existing agents keep working after the change (FR-151). Raw documents are needed because the `User` class no longer has the old field.
+- [ ] T108 [US6] In `API/Services/Common/CurrentUserInfo.cs`, change `IReadOnlyList<string> CategoryIds` to `string? CategoryId`.
+  - `API/Controllers/Infrastructure/ClaimsPrincipalExtensions.cs`: read it with `FindFirst(CategoryClaimType)?.Value`.
+  - `API/Controllers/AuthController.cs`: add the claim only when `user.CategoryId` is not null.
+
+  **Why:** the cookie carries the department like before, now as one value. An old cookie with several category claims still works: only the first one is read until the next sign-in.
+- [ ] T109 [US6] In `API/Helpers/Tickets/TicketRules.cs`, an agent's `VisibilityFilter` becomes "assigned to them OR (`CategoryId` set AND ticket in that category)". `CanView` follows the same rule. **Why:** agents see their department's tickets plus anything assigned to them; an agent with no department sees only their own (FR-147).
+- [ ] T110 [US6] Change `API/DTOs/Tickets/AssignTicketRequest.cs` to `{ [Required] string AgentId }`. **Why:** the category now follows from the chosen agent (FR-150).
+- [ ] T111 [US6] In `API/Services/Tickets/TicketService.cs`:
+  - **`AssignAsync`**: load the target user. If they are not an Agent, have no `CategoryId`, or their category is deleted, throw `AgentNotEligible`. Otherwise set `AssignedAgentId` and `CategoryId` to the agent's department.
+  - **`AgentCategoryFilter`** (scope `category`): the agent's own department. A `categoryId` query that is not their department is 403. An agent with no department gets an empty result.
+
+  **Why:** FR-150 and the department queue.
+- [ ] T112 [US6] Users DTOs:
+  - `AdminUserRequests.cs`: `CreateUserRequest`/`UpdateUserRequest` take `string? CategoryId`.
+  - `UserDto`: carries `string? CategoryId`.
+  - `AgentDto`: becomes `record AgentDto(string Id, string Name, string? CategoryId, string? CategoryName, bool IsDefaultAgent)`.
+
+  **Why:** the contract shapes from T105. `IsDefaultAgent` lets the category form know who may move.
+- [ ] T113 [US6] In `API/Services/Users/UserService.cs`:
+  - Replace `CheckCategoriesAsync` with `CheckCategoryAsync(role, categoryId)`: an Agent needs an existing, not-deleted category ("Choose a department for this agent."); other roles always get `null`.
+  - In `UpdateAsync`, a category's default agent may not change role or department ("Choose another default agent for {category} first.", the existing `AgentIsDefault`).
+  - `ListAgentsAsync(categoryId)` filters with `Eq`, and fills `CategoryName` and `IsDefaultAgent` with one categories query.
+  - `ListAsync` maps the single id.
+
+  **Why:** FR-146 and the existing default-agent rule, for one department.
+- [ ] T114 [P] [US6] Add `CategoryHasAgents()` to `API/Services/Common/AppException.cs`: 422 `category_has_agents`, "Move this category’s agents to another category first." **Why:** the documented error for FR-148.
+- [ ] T115 [US6] In `API/Services/Categories/CategoryService.cs`:
+  - **`CreateAsync`**: the default agent must be an Agent who has no department, or who is not the default agent of their current one (otherwise `AgentIsDefault`). After the insert, move them with `Set(u => u.CategoryId, category.Id)`.
+  - **`UpdateAsync`**: the default agent must already have `CategoryId == category.Id` (otherwise `AgentNotEligible`), so nobody moves here.
+  - **`DeleteAsync`**: if any agent other than the default agent has `CategoryId == id`, throw `CategoryHasAgents`. Otherwise soft delete as today and set the default agent's `CategoryId` to null.
+  - **`ToDtosAsync`**: count agents with `In(u => u.CategoryId, ids)`.
+  - Replace `AddAgentToCategoryAsync` with `MoveAgentToCategoryAsync`.
+
+  Update the class comments. **Why:** FR-148 and FR-149.
+- [ ] T116 [US6] In `API/Services/Users/AdminSeeder.cs`, give each sample agent one category. An existing sample agent gets `CategoryId` only if theirs is null. **Why:** the seeder must create valid data under FR-146.
+- [ ] T117 [US6] Run `dotnet build` and fix every remaining `CategoryIds` use the compiler reports.
+
+### Front end
+
+- [ ] T118 [US6] In `client/src/api/users.js` and `client/src/features/admin/components/UserFormModal.jsx`:
+  - a single **Department** select, shown and required only for agents ("Choose a department for this agent.");
+  - send `categoryId`.
+
+  In `AdminUsersPage.jsx`, show the department name, or a "No department" badge for an agent without one.
+- [ ] T119 [US6] In `client/src/features/admin/components/CategoryFormModal.jsx`, the default-agent picker depends on the mode:
+  - **Edit**: `listAgents(category.id)`, only this department's agents.
+  - **Create**: `listAgents()` filtered to agents with no department or `!isDefaultAgent`. Label agents who will move: "Ann (moves from Billing)".
+- [ ] T120 [US6] In `client/src/features/admin/AdminCategoriesPage.jsx`, show the `category_has_agents` message in the delete confirmation instead of a generic error toast.
+- [ ] T121 [US6] In `client/src/features/agent/CategoryTicketsPage.jsx`:
+  - remove the category switcher; the page shows the agent's own department, titled with its name;
+  - an agent with no department sees the empty state "You are not in a department yet. Ask an admin to add you to one."
+- [ ] T122 [US6] In `client/src/features/tickets/components/ReassignDialog.jsx` and `client/src/api/tickets.js`:
+  - choose only an agent, shown as "Name — Department" and grouped by department;
+  - leave out agents with no department;
+  - `assignTicket(ticketId, { agentId })`.
+- [ ] T123 [US6] Run `npm run lint` and `npm run build` in `client/`.
+
+**Checkpoint**: quickstart S7 passes. In Atlas, no user document has a `categoryIds` field left.
+
+---
+
+## Phase 9: User Story 7 — Restore a deleted category on purpose (Priority: P3)
+
+**Goal**: Creating a category whose name belongs to a deleted category does not fail with a confusing "name taken". The admin is asked whether to restore the old one. Accepting brings it back with its old tickets; cancelling saves nothing.
+
+**Independent Test**: quickstart S8.
+
+**Decision (2026-11-30)**: no new endpoint. Restore re-sends the same `POST /categories` with `restoreDeleted: true`.
+
+- [ ] T124 [US7] Update the 002 documents. **Why:** the code must follow written rules.
+  - `spec.md`: add **User Story 7** and FR-152–FR-153:
+    - FR-152: creating a category whose name (ignoring case and surrounding spaces) belongs to a deleted category answers `409 category_deleted_exists`. Sending the same request with `restoreDeleted: true` restores that category (same id, its old tickets included) with the new name spelling and default agent.
+    - FR-153: a name used by a category that is not deleted still answers `409 name_taken`.
+  - `contracts/rest-api.md`: document `restoreDeleted` and `category_deleted_exists`.
+  - `quickstart.md`: add **S8**: delete "Billing" → create "billing" → see the question → Cancel saves nothing → Restore brings back the old tickets under it.
+- [ ] T125 [P] [US7] In `API/DTOs/Categories/CategoryRequests.cs`, add `bool RestoreDeleted = false` to `CategoryRequest`, with the comment "Create only: true = bring back the deleted category with this name". Update ignores it. **Why:** one request shape for both calls of the restore flow.
+- [ ] T126 [P] [US7] Add `CategoryDeletedExists()` to `API/Services/Common/AppException.cs`: 409 `category_deleted_exists`, "A deleted category with this name already exists. Do you want to restore it?" **Why:** a code the form can switch on, separate from `name_taken`.
+- [ ] T127 [US7] In `API/Services/Categories/CategoryService.cs`, `CreateAsync`:
+  1. Check the default agent with the create rule from T115.
+  2. `EnsureNameFreeAsync` now only looks at categories that are not deleted (`name_taken`).
+  3. Find a deleted category with the same `NameNormalized`:
+     - none → insert as today;
+     - found, `RestoreDeleted` false → throw `CategoryDeletedExists`;
+     - found, `RestoreDeleted` true → `$set` `IsDeleted = false`, `Name` (as typed now), `DefaultAgentId` and `UpdatedAt`; move the default agent into it; log "Category {CategoryId} restored"; return it.
+
+  The unique index is unchanged: a restore reuses the same document, so names stay unique. **Why:** FR-152 and FR-153.
+- [ ] T128 [US7] In `client/src/api/categories.js`, pass `restoreDeleted` through.
+  In `client/src/features/admin/components/CategoryFormModal.jsx`:
+  - on `category_deleted_exists`, keep the modal open and show a confirm panel with the server's message and **Restore** / **Cancel**;
+  - **Restore** re-sends the same values with `restoreDeleted: true`, toasts "Category restored." and closes;
+  - **Cancel** hides the panel so the admin can change the name.
+- [ ] T129 [US7] Run `dotnet build` in `API/`, and `npm run lint` and `npm run build` in `client/`.
+
+**Checkpoint**: quickstart S8 passes.
+
+---
+
+## Phase 10: Polish & Cross-Cutting Concerns
 
 - [ ] T101 [P] Add a note under the title of `specs/001-support-ticket-system/spec.md`: "FR-008, FR-015, FR-018, FR-021–FR-023 and FR-028 are changed by `specs/002-reopen-notifications-attachments/spec.md`." Purpose: readers of 001 find the newer rules.
 - [ ] T102 Run `dotnet build` in `API/`: no errors, no new warnings (constitution merge gate).
 - [ ] T103 Run `npm run lint` (includes the no-px check) and `npm run build` in `client/`: both pass.
-- [ ] T104 Walk through [quickstart.md](quickstart.md) S1–S6 end to end with two browsers and real mailboxes, and fix anything that fails.
+- [ ] T104 Walk through [quickstart.md](quickstart.md) S1–S8 end to end with two browsers and real mailboxes, and fix anything that fails.
 
 ---
 
@@ -437,7 +583,9 @@ but are exempt from the rule.
 
 ### Phase dependencies
 
-- **Setup (Phase 1)** → **Foundational (Phase 2)** → user stories → **Polish (Phase 8)**.
+- **Setup (Phase 1)** → **Foundational (Phase 2)** → user stories → **Polish (Phase 10)**.
+- **US6 (P2)**: needs Phase 2 only. Do it before US7, and before T094 (US5) if US5 is not done yet: T094 must then use the single Department select and its message "Choose a department for this agent.".
+- **US7 (P3)**: needs US6 (T115 sets the default-agent rule that restore reuses).
 - **US1 (P1)**: needs Phase 2 only.
 - **US2 (P1)**: needs Phase 2. It reads `TicketStatus.Reopened`/`TicketEventKind.Reopened` labels, so do it **after US1** (T010) to avoid editing labels twice.
 - **US3 (P2)**: needs US1 (T021 `ReopenAsync`, T029 `ReopenDialog`), because it adds images to the re-open flow.
@@ -453,6 +601,9 @@ Enums/entities → DTOs → helpers → services → controllers → `Program.cs
 - `API/Services/Tickets/TicketService.cs`: T008, T021, T051, T071
 - `API/Services/Tickets/TicketEventPublisher.cs`: T006, T036, T075
 - `API/Program.cs`: T007, T054, T076
+- `API/Services/Categories/CategoryService.cs`: T115, T127
+- `API/Services/Common/AppException.cs`: T020, T048, T114, T126
+- `client/src/features/admin/components/CategoryFormModal.jsx`: T095, T119, T128
 - `API/Controllers/TicketsController.cs`: T022, T052
 - `API/Helpers/Tickets/TicketMapper.cs`: T019, T050
 - `client/src/features/tickets/TicketDetailPage.jsx`: T030, T062, T087, T100
@@ -493,6 +644,7 @@ T088 FormErrorSummary   T089 PasswordChecklist   T091–T095 auth/admin forms
 4. **US3** images (S3), then demo.
 5. **US4** live bell (S4), then demo.
 6. **US5** front-end polish (S5).
-7. Phase 8 gates, then merge.
+7. **US6** departments (S7), then **US7** restore (S8).
+8. Phase 10 gates, then merge.
 
 Each story is usable on its own once its checkpoint passes; later stories only add to earlier ones.

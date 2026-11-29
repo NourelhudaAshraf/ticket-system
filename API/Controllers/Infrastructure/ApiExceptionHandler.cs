@@ -31,6 +31,16 @@ public class ApiExceptionHandler(ILogger<ApiExceptionHandler> logger) : IExcepti
                     appException.Code, httpContext.Request.Method, httpContext.Request.Path);
             }
         }
+        else if (exception is BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge })
+        {
+            // The request went over [RequestSizeLimit] (an upload above 30 MB). Kestrel stops reading
+            // and throws this; without this branch it would look like a 500 server error.
+            var tooLarge = AppException.RequestTooLarge();
+            status = tooLarge.Status;
+            body = new ErrorResponse(tooLarge.Code, tooLarge.Message);
+            logger.LogWarning("Request too large on {Method} {Path}",
+                httpContext.Request.Method, httpContext.Request.Path);
+        }
         else
         {
             // A bug or an outage (e.g. database down). Log everything for us; tell the client nothing

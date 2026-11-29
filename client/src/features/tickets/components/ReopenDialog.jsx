@@ -1,7 +1,8 @@
-import { useId } from 'react'
+import { useId, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { reopenTicket } from '../../../api/tickets.js'
 import Button from '../../../components/ui/Button.jsx'
+import ImagePicker from '../../../components/ui/ImagePicker.jsx'
 import Modal from '../../../components/ui/Modal.jsx'
 import Textarea from '../../../components/ui/Textarea.jsx'
 import { useToast } from '../../../components/ui/useToast.js'
@@ -20,24 +21,38 @@ export default function ReopenDialog({ ticketId, open, onClose, onReopened }) {
     setError,
     formState: { errors, isSubmitting },
   } = useForm({ mode: 'onTouched', defaultValues: { reason: '' } })
+  // Optional screenshots of the problem that came back.
+  const [images, setImages] = useState([])
+  const [imagesError, setImagesError] = useState(null)
+
+  function clear() {
+    reset()
+    setImages([])
+    setImagesError(null)
+  }
 
   function close() {
-    reset()
+    clear()
     onClose()
   }
 
   async function onSubmit({ reason }) {
+    setImagesError(null)
     try {
-      const updated = await reopenTicket(ticketId, { reason: reason.trim() })
+      const updated = await reopenTicket(ticketId, { reason: reason.trim(), images })
       toast.success('Ticket re-opened. The agent has been told.')
-      reset()
+      clear()
       onReopened(updated)
     } catch (error) {
       // Someone (e.g. another tab) re-opened it already, so the page just needs to reload.
       if (error.code === 'invalid_transition') {
         toast.error('This ticket was already re-opened.')
-        reset()
+        clear()
         onReopened()
+        return
+      }
+      if (error.errors.images) {
+        setImagesError(error.errors.images.join(' '))
         return
       }
       applyServerErrors(error, setError, ['reason']).forEach((message) => toast.error(message))
@@ -71,6 +86,16 @@ export default function ReopenDialog({ ticketId, open, onClose, onReopened }) {
           placeholder="For example: the error came back this morning when I tried to log in."
           error={errors.reason?.message}
           {...register('reason', reopenReasonRules)}
+        />
+        <ImagePicker
+          label="Add screenshots (optional)"
+          value={images}
+          onChange={(next) => {
+            setImages(next)
+            setImagesError(null)
+          }}
+          error={imagesError}
+          disabled={isSubmitting}
         />
       </form>
     </Modal>

@@ -5,6 +5,7 @@ using API.DTOs.Tickets;
 using API.Helpers.Tickets;
 using API.Models.Entities;
 using API.Models.Enums;
+using API.Services.Attachments;
 using API.Services.Common;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -14,18 +15,26 @@ namespace API.Services.Tickets;
 // Ticket use cases: create, read, list, comment, status, priority, reassign. Holds the database calls; who may do what
 // comes from TicketRules, and the response shapes from TicketMapper. After each successful change it tells the
 // publisher what happened, which sends the emails and notifications (research R25).
+//
+// Posts with images (new ticket, comment, re-open reason) are all-or-nothing (FR-116): the images are
+// stored first, and if the database save then fails they are deleted again.
 public class TicketService(
     MongoDbContext db,
     TimeProvider time,
     TicketEventPublisher publisher,
+    AttachmentService attachments,
+    IImageStorage storage,
     ILogger<TicketService> logger)
 {
     private DateTime UtcNow => time.GetUtcNow().UtcDateTime;
 
+    // Every image of a ticket (description and comments) lives in this Cloudinary folder.
+    private static string ImageFolder(string ticketId) => $"tickets/{ticketId}";
+
     // A verified customer opens a ticket. It is assigned to the category's default agent right away
     // (FR-017), so every ticket always has an agent.
     public async Task<TicketDetailDto> CreateAsync(CurrentUserInfo user, CreateTicketRequest request,
-        CancellationToken cancellationToken = default)
+        IReadOnlyList<IFormFile> images, CancellationToken cancellationToken = default)
     {
         if (user.Role != UserRole.Customer)
         {
@@ -47,9 +56,16 @@ public class TicketService(
             throw AppException.CategoryDeleted();
         }
 
+        // The id is made here instead of by MongoDB, so the images' folder is known before the
+        // ticket is saved (research R21).
+        var ticketId = ObjectId.GenerateNewId().ToString();
+        var saved = await attachments.SaveAsync(images, ImageFolder(ticketId), user.UserId, cancellationToken);
+
         var now = UtcNow;
         var ticket = new Ticket
         {
+            Id = ticketId,
+            Attachments = saved,
             Title = request.Title.Trim(),
             Description = request.Description.Trim(),
             CategoryId = category.Id,
@@ -62,15 +78,16 @@ public class TicketService(
             UpdatedAt = now,
         };
 
-        await db.Tickets.InsertOneAsync(ticket, cancellationToken: cancellationToken);
+        await InsertOrUndoImagesAsync(
+            () => db.Tickets.InsertOneAsync(ticket, cancellationToken: cancellationToken), saved);
 
-        logger.LogInformation("Ticket {TicketId} created by {UserId}, assigned to {AgentId}",
-            ticket.Id, user.UserId, ticket.AssignedAgentId);
+        logger.LogInformation("Ticket {TicketId} created by {UserId} with {ImageCount} images, assigned to {AgentId}",
+            ticket.Id, user.UserId, saved.Count, ticket.AssignedAgentId);
 
         await publisher.PublishAsync(new TicketEvent(TicketEventKind.Created, ticket, user));
 
         var names = await LoadNamesAsync([ticket], [], cancellationToken);
-        return TicketMapper.ToDetail(ticket, [], names, TicketRules.GetPermissions(user, ticket));
+        return TicketMapper.ToDetail(ticket, [], names, TicketRules.GetPermissions(user, ticket), storage);
     }
 
     // One ticket with its conversation. A ticket the user may not see gets 404, not 403,
@@ -142,7 +159,7 @@ public class TicketService(
     // saved as a comment FIRST, then the status changes — so a failure in between never leaves a
     // Re-opened ticket without a reason; the customer just sees their reason and can try again (R18).
     public async Task<TicketDetailDto> ReopenAsync(CurrentUserInfo user, string id, ReopenTicketRequest request,
-        CancellationToken cancellationToken = default)
+        IReadOnlyList<IFormFile> images, CancellationToken cancellationToken = default)
     {
         var ticket = await FindVisibleAsync(user, id, cancellationToken);
 
@@ -161,6 +178,8 @@ public class TicketService(
             throw AppException.Validation("reason", "Tell us why you are re-opening the ticket (at least 10 characters).");
         }
 
+        var saved = await attachments.SaveAsync(images, ImageFolder(ticket.Id), user.UserId, cancellationToken);
+
         var now = UtcNow;
         var comment = new Comment
         {
@@ -168,9 +187,11 @@ public class TicketService(
             AuthorId = user.UserId,
             Body = reason,
             IsReopenReason = true,
+            Attachments = saved,
             CreatedAt = now,
         };
-        await db.Comments.InsertOneAsync(comment, cancellationToken: cancellationToken);
+        await InsertOrUndoImagesAsync(
+            () => db.Comments.InsertOneAsync(comment, cancellationToken: cancellationToken), saved);
 
         // The filter also requires Resolved/Closed, so if two re-opens arrive at the same moment only
         // the first one matches; the second finds nothing to update (spec edge case).
@@ -188,8 +209,9 @@ public class TicketService(
 
         if (updated is null)
         {
-            // Someone re-opened it first: remove our reason so the conversation has no orphan comment.
+            // Someone re-opened it first: remove our reason (and its images) so nothing is left orphaned.
             await db.Comments.DeleteOneAsync(c => c.Id == comment.Id, CancellationToken.None);
+            await attachments.DeleteAsync(saved);
             throw AppException.InvalidTransition([]);
         }
 
@@ -341,9 +363,10 @@ public class TicketService(
         return new PagedResult<TicketSummaryDto>(items, query.Page, query.PageSize, totalCount);
     }
 
-    // Adds a message to the conversation. Resolved and Closed tickets are read-only until re-opened.
+    // Adds a message to the conversation: text, images, or both (FR-115). Resolved and Closed tickets
+    // are read-only until re-opened.
     public async Task<CommentDto> AddCommentAsync(CurrentUserInfo user, string id, AddCommentRequest request,
-        CancellationToken cancellationToken = default)
+        IReadOnlyList<IFormFile> images, CancellationToken cancellationToken = default)
     {
         var ticket = await FindVisibleAsync(user, id, cancellationToken);
 
@@ -358,16 +381,26 @@ public class TicketService(
             throw AppException.Forbidden();
         }
 
+        // Only this method sees both the text and the files, so the "one or the other" rule lives here.
+        if (string.IsNullOrWhiteSpace(request.Body) && images.Count == 0)
+        {
+            throw AppException.Validation("body", "Write a message or attach an image.");
+        }
+
+        var saved = await attachments.SaveAsync(images, ImageFolder(ticket.Id), user.UserId, cancellationToken);
+
         var now = UtcNow;
         var comment = new Comment
         {
             TicketId = ticket.Id,
             AuthorId = user.UserId,
-            Body = request.Body.Trim(),
+            Body = request.Body?.Trim() ?? "",
+            Attachments = saved,
             CreatedAt = now,
         };
 
-        await db.Comments.InsertOneAsync(comment, cancellationToken: cancellationToken);
+        await InsertOrUndoImagesAsync(
+            () => db.Comments.InsertOneAsync(comment, cancellationToken: cancellationToken), saved);
 
         // A new message counts as activity, so the ticket moves up in "recently updated" lists.
         await db.Tickets.UpdateOneAsync(
@@ -378,7 +411,22 @@ public class TicketService(
         await publisher.PublishAsync(new TicketEvent(TicketEventKind.Commented, ticket, user, Text: comment.Body));
 
         var names = await LoadNamesAsync([], [comment], cancellationToken);
-        return TicketMapper.ToComment(comment, names);
+        return TicketMapper.ToComment(comment, names, storage);
+    }
+
+    // Saves a post that carries already-stored images. If the save fails, the images are deleted
+    // again before the error goes on, so storage never keeps images that belong to nothing (FR-116).
+    private async Task InsertOrUndoImagesAsync(Func<Task> insert, List<Attachment> saved)
+    {
+        try
+        {
+            await insert();
+        }
+        catch
+        {
+            await attachments.DeleteAsync(saved);
+            throw; // the original error, unchanged — the exception handler still answers 500
+        }
     }
 
     // Every ticket change goes through here: one update by id that also bumps UpdatedAt, returning the
@@ -404,7 +452,7 @@ public class TicketService(
             .ToListAsync(cancellationToken);
 
         var names = await LoadNamesAsync([ticket], comments, cancellationToken);
-        return TicketMapper.ToDetail(ticket, comments, names, TicketRules.GetPermissions(user, ticket));
+        return TicketMapper.ToDetail(ticket, comments, names, TicketRules.GetPermissions(user, ticket), storage);
     }
 
     // The ticket if it exists AND the user may see it; otherwise 404 either way.

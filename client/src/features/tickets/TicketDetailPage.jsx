@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { getTicket } from '../../api/tickets.js'
 import Button from '../../components/ui/Button.jsx'
+import ImageGallery from '../../components/ui/ImageGallery.jsx'
 import Skeleton from '../../components/ui/Skeleton.jsx'
 import { useToast } from '../../components/ui/useToast.js'
 import { useApi } from '../../hooks/useApi.js'
@@ -58,6 +59,7 @@ export default function TicketDetailPage() {
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="sr-only">Description</h2>
           <p className="text-sm break-words whitespace-pre-wrap text-slate-700">{ticket.description}</p>
+          <ImageGallery attachments={ticket.attachments} />
         </section>
 
         <Conversation comments={ticket.comments} />

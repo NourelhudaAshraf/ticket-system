@@ -1,4 +1,5 @@
 import Badge from '../../../components/ui/Badge.jsx'
+import ImageGallery from '../../../components/ui/ImageGallery.jsx'
 import { formatDateTime } from '../../../utils/format.js'
 
 // The ticket's messages, oldest first. Replies from agents and admins get a tinted background so
@@ -28,7 +29,9 @@ export default function Conversation({ comments }) {
                   {staff && <Badge tone="blue">{c.authorRole}</Badge>}
                   <span className="text-slate-500">{formatDateTime(c.createdAt)}</span>
                 </div>
-                <p className="text-sm break-words whitespace-pre-wrap text-slate-700">{c.body}</p>
+                {/* A reply can be only images, so the text is shown only when there is some. */}
+                {c.body && <p className="text-sm break-words whitespace-pre-wrap text-slate-700">{c.body}</p>}
+                <ImageGallery attachments={c.attachments} />
               </li>
             )
           })}

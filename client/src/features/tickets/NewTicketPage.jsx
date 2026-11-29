@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useNavigate } from 'react-router'
 import { listCategories } from '../../api/categories.js'
@@ -5,6 +6,7 @@ import { createTicket } from '../../api/tickets.js'
 import { useAuth } from '../../auth/useAuth.js'
 import UnverifiedBanner from '../../components/UnverifiedBanner.jsx'
 import Button from '../../components/ui/Button.jsx'
+import ImagePicker from '../../components/ui/ImagePicker.jsx'
 import Input from '../../components/ui/Input.jsx'
 import LinkButton from '../../components/ui/LinkButton.jsx'
 import Select from '../../components/ui/Select.jsx'
@@ -15,7 +17,8 @@ import { useApi } from '../../hooks/useApi.js'
 const PRIORITIES = ['Low', 'Medium', 'High', 'Urgent']
 const FORM_FIELDS = ['title', 'description', 'categoryId', 'priority']
 
-// /tickets/new — submit a ticket. Same limits as the API: title ≤ 150, description ≤ 5,000, a category.
+// /tickets/new — submit a ticket. Same limits as the API: title ≤ 150, description ≤ 5,000, a category,
+// and up to 5 optional screenshots (JPG/PNG, 5 MB each).
 // A problem that comes back on an old ticket is handled by re-opening that ticket, not here.
 // On an error the typed values stay in the form (react-hook-form keeps them).
 export default function NewTicketPage() {
@@ -31,11 +34,19 @@ export default function NewTicketPage() {
     formState: { errors, isSubmitting },
   } = useForm({ defaultValues: { title: '', description: '', categoryId: '', priority: 'Medium' } })
 
+  // The files live outside react-hook-form: they are File objects, not text inputs.
+  const [images, setImages] = useState([])
+  const [imagesError, setImagesError] = useState(null)
+  // Upload problems that are not about one field (storage down, request too large).
+  const [formError, setFormError] = useState(null)
+
   const canSubmit = user.emailVerified
 
   async function onSubmit(values) {
+    setImagesError(null)
+    setFormError(null)
     try {
-      const ticket = await createTicket(values)
+      const ticket = await createTicket({ ...values, images })
       toast.success('Your ticket was submitted.')
       navigate(`/tickets/${ticket.id}`)
     } catch (error) {
@@ -47,8 +58,14 @@ export default function NewTicketPage() {
           shown = true
         }
       }
+      if (error.errors.images) {
+        setImagesError(error.errors.images.join(' '))
+        shown = true
+      }
       if (error.code === 'category_deleted') {
         setError('categoryId', { message: error.message })
+      } else if (error.code === 'upload_failed' || error.code === 'request_too_large') {
+        setFormError(error.message)
       } else if (!shown) {
         toast.error(error.message)
       }
@@ -87,6 +104,17 @@ export default function NewTicketPage() {
           })}
         />
 
+        <ImagePicker
+          label="Screenshots (optional)"
+          value={images}
+          onChange={(next) => {
+            setImages(next)
+            setImagesError(null)
+          }}
+          error={imagesError}
+          disabled={isSubmitting}
+        />
+
         <div className="grid gap-5 md:grid-cols-2">
           <Select
             label="Category"
@@ -112,6 +140,11 @@ export default function NewTicketPage() {
         </div>
 
         {categories.error && <p className="text-sm text-red-600">{categories.error.message}</p>}
+        {formError && (
+          <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
+            {formError}
+          </p>
+        )}
 
         <div className="flex flex-col-reverse gap-3 md:flex-row md:justify-end">
           <LinkButton to="/tickets" variant="secondary">

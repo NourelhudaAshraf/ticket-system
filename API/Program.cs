@@ -6,6 +6,7 @@ using API.Data;
 using API.DTOs.Common;
 using API.Models.Entities;
 using API.Models.Enums;
+using API.Services.Attachments;
 using API.Services.Auth;
 using API.Services.Categories;
 using API.Services.Dashboard;
@@ -42,6 +43,7 @@ builder.Logging.AddJsonConsole(options => options.IncludeScopes = true);
 builder.Services.Configure<MongoOptions>(builder.Configuration.GetSection(MongoOptions.SectionName));
 builder.Services.Configure<AppOptions>(builder.Configuration.GetSection(AppOptions.SectionName));
 builder.Services.Configure<SmtpOptions>(builder.Configuration.GetSection(SmtpOptions.SectionName));
+builder.Services.Configure<CloudinaryOptions>(builder.Configuration.GetSection(CloudinaryOptions.SectionName));
 
 // ---------- Services (dependency injection) ----------
 // Singleton = one instance for the whole app. Scoped = a new instance per HTTP request.
@@ -57,6 +59,10 @@ builder.Services.AddScoped<DatabaseInitializer>();
 //depends on interface instead of concrete class, so that we can change provider (outlook) if needed
 builder.Services.AddScoped<IEmailSender, SmtpEmailSender>();
 builder.Services.AddScoped<EmailService>();
+// Image storage: one Cloudinary client for the whole app (thread-safe, like MongoClient). Services
+// depend on IImageStorage, so the provider can be swapped here.
+builder.Services.AddSingleton<IImageStorage, CloudinaryImageStorage>();
+builder.Services.AddScoped<AttachmentService>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<CategoryService>();
 builder.Services.AddScoped<TicketService>();

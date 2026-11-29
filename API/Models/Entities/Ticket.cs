@@ -20,6 +20,9 @@ public class Ticket
     // Required, 1–5,000 chars.
     public string Description { get; set; } = string.Empty;
 
+    // 0–5 description images, embedded in the ticket (FR-110).
+    public List<Attachment> Attachments { get; set; } = [];
+
     // Required; changes only through reassignment.
     [BsonRepresentation(BsonType.ObjectId)]
     public string CategoryId { get; set; } = string.Empty;
