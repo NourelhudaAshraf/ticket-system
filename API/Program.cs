@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using API.Controllers.Hubs;
 using API.Controllers.Infrastructure;
 using API.Data;
 using API.DTOs.Common;
@@ -9,6 +10,7 @@ using API.Services.Auth;
 using API.Services.Categories;
 using API.Services.Dashboard;
 using API.Services.Email;
+using API.Services.Notifications;
 using API.Services.Settings;
 using API.Services.Tickets;
 using API.Services.Users;
@@ -60,6 +62,12 @@ builder.Services.AddScoped<CategoryService>();
 builder.Services.AddScoped<TicketService>();
 // Runs emails/notifications after each ticket change; TicketService asks for it in its constructor.
 builder.Services.AddScoped<TicketEventPublisher>();
+builder.Services.AddScoped<NotificationService>();
+
+// ---------- Live updates (SignalR) ----------
+// Built into ASP.NET Core (no package). Enums are sent as text ("StatusChanged"), as in the REST API.
+builder.Services.AddSignalR()
+    .AddJsonProtocol(options => options.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddScoped<AdminSeeder>();
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<DashboardService>();
@@ -163,6 +171,9 @@ app.UseAuthentication();
 app.UseAuthorization();
 // 5. Finally run the matching controller action.
 app.MapControllers();
+// The live channel (contracts/realtime-hub.md). [Authorize] on the hub plus the fallback policy keep
+// it signed-in only; the browser connects through the Vite proxy so the ts_auth cookie is sent.
+app.MapHub<NotificationHub>("/hubs/notifications");
 
 app.Run();
 

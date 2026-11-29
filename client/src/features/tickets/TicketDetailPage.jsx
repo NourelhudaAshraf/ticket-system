@@ -12,6 +12,7 @@ import Conversation from './components/Conversation.jsx'
 import ReopenDialog from './components/ReopenDialog.jsx'
 import TicketActions from './components/TicketActions.jsx'
 import TicketHeader from './components/TicketHeader.jsx'
+import { useTicketLive } from './hooks/useTicketLive.js'
 
 // /tickets/:id — one ticket for any role that can see it. One column on phones; from lg (64rem) the
 // conversation sits on the left and a details panel on the right. What the user may do comes from
@@ -22,6 +23,10 @@ export default function TicketDetailPage() {
   const toast = useToast()
   const { data: ticket, loading, error, reload } = useApi(() => getTicket(id), [id])
   const [reopenOpen, setReopenOpen] = useState(false)
+
+  // Someone else commented, changed the status, etc. → reload. The old ticket stays on screen while it
+  // loads (no skeleton), and a 404 (e.g. reassigned away from this user) shows the not-found page below.
+  useTicketLive(id, reload)
 
   // After a status/priority/reassign change. If a reassignment moved the ticket out of this user's
   // reach (another agent, a category they're not in), go back to the queue instead of showing 404.

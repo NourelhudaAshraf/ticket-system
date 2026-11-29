@@ -61,5 +61,19 @@ public class DatabaseInitializer(MongoDbContext db)
             new CreateIndexModel<Comment>(
                 Builders<Comment>.IndexKeys.Ascending(c => c.TicketId).Ascending(c => c.CreatedAt)),
             cancellationToken: cancellationToken);
+
+        // notifications: every query is "this user's notifications", so recipientId comes first.
+        var notificationKeys = Builders<Notification>.IndexKeys;
+        await db.Notifications.Indexes.CreateManyAsync(
+        [
+            // Bell list and notifications page, newest first.
+            new CreateIndexModel<Notification>(notificationKeys
+                .Ascending(n => n.RecipientId)
+                .Descending(n => n.CreatedAt)),
+            // Unread count and "mark all as read".
+            new CreateIndexModel<Notification>(notificationKeys
+                .Ascending(n => n.RecipientId)
+                .Ascending(n => n.IsRead)),
+        ], cancellationToken);
     }
 }

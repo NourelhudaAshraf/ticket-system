@@ -15,6 +15,7 @@ import RegisterPage from './features/auth/RegisterPage.jsx'
 import ResetPasswordPage from './features/auth/ResetPasswordPage.jsx'
 import VerifyEmailPage from './features/auth/VerifyEmailPage.jsx'
 import NotFoundPage from './features/common/NotFoundPage.jsx'
+import NotificationsPage from './features/notifications/NotificationsPage.jsx'
 import MyTicketsPage from './features/tickets/MyTicketsPage.jsx'
 import NewTicketPage from './features/tickets/NewTicketPage.jsx'
 import TicketDetailPage from './features/tickets/TicketDetailPage.jsx'
@@ -49,6 +50,9 @@ export const router = createBrowserRouter([
 
       // Any role; the API answers 404 when this user may not see the ticket.
       { path: 'tickets/:id', element: <TicketDetailPage /> },
+
+      // Any role: the signed-in user's own notifications.
+      { path: 'notifications', element: <NotificationsPage /> },
 
       // Agent
       { path: 'queue', element: only(['Agent'], <AgentQueuePage />) },

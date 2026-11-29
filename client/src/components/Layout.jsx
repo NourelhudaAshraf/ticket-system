@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router";
 import { useAuth } from "../auth/useAuth.js";
+import NotificationBell from "../features/notifications/NotificationBell.jsx";
 
 // Small outline icons (24×24 grid, drawn with the current text color). Sizes come from classes.
 const icons = {
@@ -154,7 +155,7 @@ function UserBadge({ user }) {
 }
 
 // The frame around every signed-in page, like an admin dashboard: a light sidebar on the left with
-// the role's links and Sign out, a top bar with the signed-in user on the right, and the page
+// the role's links and Sign out, a top bar with the notification bell and the signed-in user on the right, and the page
 // content below it (<Outlet />). On phones the sidebar slides in from the Menu button.
 export default function Layout() {
   const { user, logout } = useAuth();
@@ -215,7 +216,11 @@ export default function Layout() {
           >
             <Icon name="menu" className="size-6" />
           </button>
-          <UserBadge user={user} />
+          {/* Bell and the signed-in user, side by side on the right */}
+          <div className="flex items-center gap-2 sm:gap-3">
+            <NotificationBell />
+            <UserBadge user={user} />
+          </div>
         </header>
 
         <main className="mx-auto max-w-7xl px-4 py-6 md:px-8 md:py-8">

@@ -138,7 +138,7 @@ but are exempt from the rule.
 
 **Independent Test**: [quickstart.md](quickstart.md) S2.
 
-- [ ] T031 [US2] Create `API/Services/Email/Templates/card.html`, a full HTML email document:
+- [X] T031 [US2] Create `API/Services/Email/Templates/card.html`, a full HTML email document:
   - Layout: a centered table at most 600 px wide, inline styles only, system font stack, light grey page background, white rounded card.
   - Header band "Ticket System" (indigo).
   - Tokens: `{{Title}}`, `{{Greeting}}`, `{{Message}}`, `{{QuoteBlock}}`, `{{SummaryRows}}`, `{{ButtonText}}`, `{{ButtonUrl}}`, `{{Note}}`, `{{Year}}`.
@@ -146,13 +146,13 @@ but are exempt from the rule.
   - Footer: "You are receiving this because you have an account on Ticket System. © {{Year}}".
 
   **Why:** the single editable design every email uses (FR-123, research R24). It lives next to `EmailService`, the only code that uses it. It is server-side HTML, so the front-end no-px rule does not apply.
-- [ ] T032 [US2] In `API/API.csproj`, add `<ItemGroup><EmbeddedResource Include="Services\Email\Templates\card.html" LogicalName="EmailTemplates.card.html" /></ItemGroup>`. **Why:** compiles the template into the DLL, so it is always found whatever folder the app runs from. Reading it from disk could fail in production (research R24).
-- [ ] T033 [P] [US2] Create `API/Helpers/Email/EmailTemplate.cs`, containing `public record EmailCard(string Title, string Greeting, string Message, string? Quote, IReadOnlyList<KeyValuePair<string, string>> Summary, string ButtonText, string ButtonUrl, string? Note)` and `public static class EmailTemplate` with:
+- [X] T032 [US2] In `API/API.csproj`, add `<ItemGroup><EmbeddedResource Include="Services\Email\Templates\card.html" LogicalName="EmailTemplates.card.html" /></ItemGroup>`. **Why:** compiles the template into the DLL, so it is always found whatever folder the app runs from. Reading it from disk could fail in production (research R24).
+- [X] T033 [P] [US2] Create `API/Helpers/Email/EmailTemplate.cs`, containing `public record EmailCard(string Title, string Greeting, string Message, string? Quote, IReadOnlyList<KeyValuePair<string, string>> Summary, string ButtonText, string ButtonUrl, string? Note)` and `public static class EmailTemplate` with:
   - `RenderHtml(EmailCard card)`: loads `EmailTemplates.card.html` once via `typeof(EmailTemplate).Assembly.GetManifestResourceStream`, cached in a `static readonly Lazy<string>`. It replaces every token with `WebUtility.HtmlEncode` values; `Quote` becomes an encoded, styled block with `\n` turned into `<br>`, or `""`; `Summary` becomes encoded table rows, or `""`; `{{Year}}` is the current year.
   - `RenderText(EmailCard card)`: the plain-text version (title, greeting, message, quote, summary lines, "ButtonText: url", note).
 
   **Why:** fills the template safely. Everything user-typed is encoded, so a name like `<script>` stays text (FR-124). It is static and DB-free, so it belongs in `Helpers/`.
-- [ ] T034 [P] [US2] Create `API/Helpers/Email/TicketEmailRecipients.cs` with `public enum TicketEmailKind { TicketReceived, TicketAssigned, TicketStatusChanged, TicketReopened, TicketReopenConfirmation, TicketReply }` and `public static IReadOnlyList<(TicketEmailKind Kind, string RecipientId)> For(TicketEvent e)`. The rules, from data-model.md "Who is told about what":
+- [X] T034 [P] [US2] Create `API/Helpers/Email/TicketEmailRecipients.cs` with `public enum TicketEmailKind { TicketReceived, TicketAssigned, TicketStatusChanged, TicketReopened, TicketReopenConfirmation, TicketReply }` and `public static IReadOnlyList<(TicketEmailKind Kind, string RecipientId)> For(TicketEvent e)`. The rules, from data-model.md "Who is told about what":
   - `Created` → (TicketReceived, customer), (TicketAssigned, agent)
   - `StatusChanged` → (TicketStatusChanged, customer)
   - `Reopened` → (TicketReopened, agent), (TicketReopenConfirmation, customer)
@@ -161,7 +161,7 @@ but are exempt from the rule.
   - `PriorityChanged` → none
 
   Then remove any entry whose recipient is the actor, except TicketReceived and TicketReopenConfirmation. **Why:** "who gets which email" in one readable, DB-free table (FR-120–FR-122, clarification 2).
-- [ ] T035 [US2] Rewrite `API/Services/Email/EmailService.cs`:
+- [X] T035 [US2] Rewrite `API/Services/Email/EmailService.cs`:
   - `SendLinkEmailAsync` builds an `EmailCard` (no summary) and sends `EmailTemplate.RenderText`/`RenderHtml`. The three account emails keep their subjects and texts.
   - Add `public Task SendTicketEmailAsync(TicketEmailKind kind, User recipient, Ticket ticket, string categoryName, string actorName, string? text)`. It builds subject, title, message, quote and button per [contracts/emails.md](contracts/emails.md):
     - status-specific messages for In Progress, Resolved and Closed;
@@ -171,7 +171,7 @@ but are exempt from the rule.
   - Send through the existing `TrySendAsync`, using the kind name as `emailType`.
 
   **Why:** every email now shares the card design (FR-123), and the ticket emails exist (FR-120, FR-121). Failures are still logged and swallowed (FR-125).
-- [ ] T036 [US2] In `API/Services/Tickets/TicketEventPublisher.cs`, inject `MongoDbContext db` and `EmailService emailService`. In `PublishAsync`:
+- [X] T036 [US2] In `API/Services/Tickets/TicketEventPublisher.cs`, inject `MongoDbContext db` and `EmailService emailService`. In `PublishAsync`:
   1. get the recipients from `TicketEmailRecipients.For(e)`; if there are none, skip;
   2. load those users with one `Find(In(Id, ids))` query, projecting only `Id`, `Name`, `Email`, `Role` (never password or token hashes);
   3. load the category name (deleted categories included);
@@ -294,8 +294,8 @@ but are exempt from the rule.
 
 ### Back end
 
-- [ ] T063 [P] [US4] Create `API/Models/Enums/NotificationType.cs`: `public enum NotificationType { Commented, StatusChanged, Reopened, Assigned }`. **Why:** the kinds of bell messages (data-model.md). They are stored as text in MongoDB.
-- [ ] T064 [P] [US4] Create `API/Models/Entities/Notification.cs` with fields from data-model.md:
+- [X] T063 [P] [US4] Create `API/Models/Enums/NotificationType.cs`: `public enum NotificationType { Commented, StatusChanged, Reopened, Assigned }`. **Why:** the kinds of bell messages (data-model.md). They are stored as text in MongoDB.
+- [X] T064 [P] [US4] Create `API/Models/Entities/Notification.cs` with fields from data-model.md:
   - `Id` (`[BsonId]`, ObjectId)
   - `RecipientId`, `TicketId`, `ActorId` (ObjectId strings)
   - `TicketTitle`, `Message`, `ActorName`
@@ -304,51 +304,51 @@ but are exempt from the rule.
   - `CreatedAt` (DateTime UTC)
 
   **Why:** one document per recipient per event, so the bell needs no joins and survives being offline (FR-130, research R20).
-- [ ] T065 [US4] Add `public IMongoCollection<Notification> Notifications { get; }` to `API/Data/MongoDbContext.cs`, set to `database.GetCollection<Notification>("notifications")`. **Why:** the context is the one place that knows collection names.
-- [ ] T066 [US4] In `API/Data/DatabaseInitializer.cs`, create these indexes on `db.Notifications`:
+- [X] T065 [US4] Add `public IMongoCollection<Notification> Notifications { get; }` to `API/Data/MongoDbContext.cs`, set to `database.GetCollection<Notification>("notifications")`. **Why:** the context is the one place that knows collection names.
+- [X] T066 [US4] In `API/Data/DatabaseInitializer.cs`, create these indexes on `db.Notifications`:
   - `{ recipientId: 1, createdAt: -1 }`, with the comment "bell list, newest first"
   - `{ recipientId: 1, isRead: 1 }`, with the comment "unread count / mark all read"
 
   **Why:** indexes are defined in code, in `Data/` (constitution stack rules), and match the two read patterns in data-model.md.
-- [ ] T067 [P] [US4] Create `API/DTOs/Notifications/NotificationDto.cs`: `public record NotificationDto(string Id, string TicketId, string TicketTitle, NotificationType Type, string Message, string ActorName, bool IsRead, DateTime CreatedAt);`. **Why:** the shape shared by `GET /notifications` and the hub's `notificationCreated` event (contracts).
-- [ ] T068 [P] [US4] Create `API/DTOs/Notifications/NotificationPageDto.cs`: `public record NotificationPageDto(IReadOnlyList<NotificationDto> Items, int Page, int PageSize, long TotalCount, long UnreadCount);`. **Why:** the paged list plus unread count from contracts/rest-api.md, in one response.
-- [ ] T069 [P] [US4] Create `API/DTOs/Notifications/UnreadCountDto.cs`: `public record UnreadCountDto(long UnreadCount);`. **Why:** the response of unread-count, read and read-all (contract).
-- [ ] T070 [P] [US4] Create `API/Helpers/Notifications/NotificationRecipients.cs`: `public static IReadOnlyList<(string RecipientId, NotificationType Type, string Message)> For(TicketEvent e)`. The rules:
+- [X] T067 [P] [US4] Create `API/DTOs/Notifications/NotificationDto.cs`: `public record NotificationDto(string Id, string TicketId, string TicketTitle, NotificationType Type, string Message, string ActorName, bool IsRead, DateTime CreatedAt);`. **Why:** the shape shared by `GET /notifications` and the hub's `notificationCreated` event (contracts).
+- [X] T068 [P] [US4] Create `API/DTOs/Notifications/NotificationPageDto.cs`: `public record NotificationPageDto(IReadOnlyList<NotificationDto> Items, int Page, int PageSize, long TotalCount, long UnreadCount);`. **Why:** the paged list plus unread count from contracts/rest-api.md, in one response.
+- [X] T069 [P] [US4] Create `API/DTOs/Notifications/UnreadCountDto.cs`: `public record UnreadCountDto(long UnreadCount);`. **Why:** the response of unread-count, read and read-all (contract).
+- [X] T070 [P] [US4] Create `API/Helpers/Notifications/NotificationRecipients.cs`: `public static (string RecipientId, NotificationType Type, string Message)? For(TicketEvent e)`. Every event tells at most one person, so it returns one recipient or `null`. The rules:
   - `Created` / `Assigned` → agent, Assigned, "A ticket was assigned to you"
   - `Commented` by the customer → agent, "{actor} commented on a ticket"; by an agent/admin → customer, "{actor} replied to your ticket"
   - `StatusChanged` → customer, "Status changed to {label}" (In Progress / Resolved / Closed)
   - `Reopened` → agent, "{actor} re-opened a ticket"
   - `PriorityChanged` → none
 
-  Then remove the actor. Admins are never added unless they are the assigned agent (clarification 3). **Why:** "who gets which bell message" in one DB-free table (FR-130, FR-131).
-- [ ] T071 [US4] In `API/Services/Tickets/TicketService.cs`, add `public async Task<bool> CanViewAsync(CurrentUserInfo user, string ticketId, CancellationToken ct = default)`, which returns `false` for an invalid id. Otherwise it counts documents matching `Id == ticketId` AND `TicketRules.VisibilityFilter(user)` (`.AnyAsync`). **Why:** the hub needs the same visibility rule as the REST API before letting a connection listen to a ticket (FR-135, FR-136). The rule stays in the service.
-- [ ] T072 [US4] Create `API/Controllers/Hubs/NotificationHub.cs`: `[Authorize] public class NotificationHub(TicketService ticketService) : Hub` with:
+  Return `null` when the recipient is the actor. Admins are never picked unless they are the assigned agent (clarification 3). **Why:** "who gets which bell message" in one DB-free table (FR-130, FR-131).
+- [X] T071 [US4] In `API/Services/Tickets/TicketService.cs`, add `public async Task<bool> CanViewAsync(CurrentUserInfo user, string ticketId, CancellationToken ct = default)`, which returns `false` for an invalid id. Otherwise it counts documents matching `Id == ticketId` AND `TicketRules.VisibilityFilter(user)` (`.AnyAsync`). **Why:** the hub needs the same visibility rule as the REST API before letting a connection listen to a ticket (FR-135, FR-136). The rule stays in the service.
+- [X] T072 [US4] Create `API/Controllers/Hubs/NotificationHub.cs`: `[Authorize] public class NotificationHub(TicketService ticketService) : Hub` with:
   - `public static string TicketGroup(string ticketId) => $"ticket:{ticketId}";`
   - `public async Task<bool> JoinTicket(string ticketId)`: if `await ticketService.CanViewAsync(Context.User!.ToCurrentUser(), ticketId)`, call `Groups.AddToGroupAsync(Context.ConnectionId, TicketGroup(ticketId))` and return true; else return false
   - `public Task LeaveTicket(string ticketId)` → `RemoveFromGroupAsync`
 
   Comments: explain hubs (a long-lived connection where both sides call methods, like socket.io rooms) and that `Clients.User(id)` uses the `NameIdentifier` claim set at sign-in. **Why:** the live channel from contracts/realtime-hub.md. It is part of the thin HTTP layer, so it lives under `Controllers/` and calls a service for its one rule.
-- [ ] T073 [US4] Create `API/Services/Notifications/NotificationService.cs` (primary constructor `MongoDbContext db, IHubContext<NotificationHub> hub, TimeProvider time, ILogger<NotificationService> logger`) with:
-  - `CreateManyAsync(TicketEvent e, IReadOnlyList<(string RecipientId, NotificationType Type, string Message)> items)`: insert all with `InsertManyAsync` (`TicketTitle` = ticket title, `ActorName` = `e.Actor.Name`), then for each recipient count unread and `hub.Clients.User(recipientId).SendAsync("notificationCreated", new { notification = dto, unreadCount })`. A failed push is logged, never thrown.
+- [X] T073 [US4] Create `API/Services/Notifications/NotificationService.cs` (primary constructor `MongoDbContext db, IHubContext<NotificationHub> hub, TimeProvider time, ILogger<NotificationService> logger`) with:
+  - `CreateAsync(TicketEvent e, string recipientId, NotificationType type, string message)`: insert one notification with `InsertOneAsync` (`TicketTitle` = ticket title, `ActorName` = `e.Actor.Name`), then count the recipient's unread and `hub.Clients.User(recipientId).SendAsync("notificationCreated", new { notification = dto, unreadCount })`. A failed push is logged, never thrown.
   - `ListAsync(string userId, int page, int pageSize, CancellationToken ct)`: newest first, `pageSize` clamped 1–100 → `NotificationPageDto`.
   - `GetUnreadCountAsync(userId, ct)`.
   - `MarkReadAsync(userId, id, ct)`: filter `Id == id && RecipientId == userId`; no match → `AppException.NotFound()`.
   - `MarkAllReadAsync(userId, ct)`.
 
   Both mark methods push `unreadCountChanged` `{ unreadCount }` to the user and return `UnreadCountDto`. Include a private `ToDto`. **Why:** saves first, then pushes, so nothing is lost when a user is offline or a push fails (research R20). Every query filters by the caller's id, so users only ever touch their own notifications (constitution II).
-- [ ] T074 [US4] Create `API/Controllers/NotificationsController.cs`: `[ApiController] [Route("api/v1/notifications")]` with:
+- [X] T074 [US4] Create `API/Controllers/NotificationsController.cs`: `[ApiController] [Route("api/v1/notifications")]` with:
   - `GET ""` (`[FromQuery, Range(1, int.MaxValue)] int page = 1`, `[FromQuery, Range(1, 100)] int pageSize = 20`)
   - `GET "unread-count"`
   - `POST "{id}/read"`
   - `POST "read-all"`
 
   Each passes `User.ToCurrentUser().UserId` to `NotificationService`. **Why:** the REST endpoints from contracts/rest-api.md. It is thin, like the other controllers.
-- [ ] T075 [US4] In `API/Services/Tickets/TicketEventPublisher.cs`, inject `NotificationService notifications` and `IHubContext<NotificationHub> hub`. In `PublishAsync`, before emails:
-  1. `RunSafelyAsync("notifications", ...)`: get the list from `NotificationRecipients.For(e)` and call `CreateManyAsync` if it is not empty;
+- [X] T075 [US4] In `API/Services/Tickets/TicketEventPublisher.cs`, inject `NotificationService notifications` and `IHubContext<NotificationHub> hub`. In `PublishAsync`, before emails:
+  1. if `NotificationRecipients.For(e)` returns someone, `RunSafelyAsync("notification", ...)` calls `CreateAsync` for them;
   2. `RunSafelyAsync("ticket push", ...)`: `hub.Clients.Group(NotificationHub.TicketGroup(e.Ticket.Id)).SendAsync("ticketChanged", new { ticketId = e.Ticket.Id, kind = e.Kind.ToString() })`, skipped for `Created`, which nobody is viewing yet.
 
   **Why:** bells and open ticket pages update within seconds of every change (FR-132, FR-135). Failures never fail the action.
-- [ ] T076 [US4] In `API/Program.cs`:
+- [X] T076 [US4] In `API/Program.cs`:
   - add `builder.Services.AddSignalR().AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()));`
   - add `builder.Services.AddScoped<NotificationService>();`
   - after `app.MapControllers();`, add `app.MapHub<NotificationHub>("/hubs/notifications");`
@@ -358,28 +358,28 @@ but are exempt from the rule.
 
 ### Front end
 
-- [ ] T077 [P] [US4] Create `client/src/api/notifications.js` with `listNotifications({ page, pageSize })`, `getUnreadCount()`, `markRead(id)` and `markAllRead()`, all returning `r.data`.
-- [ ] T078 [P] [US4] Add `formatRelative(value)` to `client/src/utils/format.js`, using `Intl.RelativeTimeFormat` ("just now", "5 minutes ago", "yesterday", or a date after 7 days).
-- [ ] T079 [US4] Create `client/src/realtime/RealtimeProvider.jsx`. When `user` (from `useAuth`) is set, it builds `new HubConnectionBuilder().withUrl('/hubs/notifications').withAutomaticReconnect().build()` and starts it, then stops it on sign-out or unmount. It exposes, through a `RealtimeContext`:
+- [X] T077 [P] [US4] Create `client/src/api/notifications.js` with `listNotifications({ page, pageSize })`, `getUnreadCount()`, `markRead(id)` and `markAllRead()`, all returning `r.data`.
+- [X] T078 [P] [US4] Add `formatRelative(value)` to `client/src/utils/format.js`, using `Intl.RelativeTimeFormat` ("just now", "5 minutes ago", "yesterday", or a date after 7 days).
+- [X] T079 [US4] Create `client/src/realtime/RealtimeProvider.jsx`. When `user` (from `useAuth`) is set, it builds `new HubConnectionBuilder().withUrl('/hubs/notifications').withAutomaticReconnect().build()` and starts it, then stops it on sign-out or unmount. It exposes, through a `RealtimeContext`:
   - `subscribe(event, handler)`, which returns an unsubscribe function;
   - `joinTicket(id)` and `leaveTicket(id)`, which are safe to call before the connection starts (queue until connected);
   - a `reconnectedAt` timestamp, updated in `onreconnected`, so consumers can refresh.
 
   On reconnect it re-joins the tickets that were joined (FR-137).
-- [ ] T080 [US4] Create `client/src/realtime/useRealtime.js`, which exports `RealtimeContext` and `useRealtime()` (the same pattern as `auth/useAuth.js`, so Fast Refresh lint rules pass).
-- [ ] T081 [US4] Wrap the app in `RealtimeProvider` inside `AuthProvider` where the providers are rendered (`client/src/main.jsx` or `client/src/App.jsx`, whichever renders `AuthProvider`).
-- [ ] T082 [US4] Create `client/src/features/notifications/NotificationBell.jsx`:
+- [X] T080 [US4] Create `client/src/realtime/useRealtime.js`, which exports `RealtimeContext` and `useRealtime()` (the same pattern as `auth/useAuth.js`, so Fast Refresh lint rules pass).
+- [X] T081 [US4] Wrap the app in `RealtimeProvider` inside `AuthProvider` where the providers are rendered (`client/src/main.jsx` or `client/src/App.jsx`, whichever renders `AuthProvider`).
+- [X] T082 [US4] Create `client/src/features/notifications/NotificationBell.jsx`:
   - a bell icon button (`aria-label` "Notifications, N unread", ≥ 2.75rem) with a red count badge, shown as "9+" above 9;
   - it loads `getUnreadCount()` on mount and on `reconnectedAt` change, and subscribes to `notificationCreated` (prepend to the list and set the count) and `unreadCountChanged`;
   - clicking opens a dropdown (full-width sheet on phones) that loads `listNotifications({ pageSize: 20 })`;
   - each item shows message, ticket title and `formatRelative(createdAt)`, unread items get a tinted background and a dot, and clicking one calls `markRead`, closes the dropdown and navigates to `/tickets/{ticketId}`;
   - it has a "Mark all as read" button, a "See all" link to `/notifications`, and the empty state "You're all caught up.";
   - it closes on outside click or Escape.
-- [ ] T083 [US4] Create `client/src/features/notifications/NotificationsPage.jsx` at `/notifications`: a paged list using the existing `Pagination`, with the same item look, "Mark all as read", and an empty state.
-- [ ] T084 [US4] In `client/src/routes.jsx`, add the `/notifications` route inside the signed-in `Layout`, for all three roles.
-- [ ] T085 [US4] In `client/src/components/Layout.jsx`, put `<NotificationBell />` in the top bar next to `UserBadge`, in a flex group so phones show menu, bell and avatar.
-- [ ] T086 [US4] Create `client/src/features/tickets/hooks/useTicketLive.js`: `useTicketLive(ticketId, onChange)`. It calls `joinTicket(ticketId)` on mount and on id change, and `leaveTicket` on cleanup. It subscribes to `ticketChanged`, calling `onChange()` when `ticketId` matches, and also calls `onChange()` when `reconnectedAt` changes.
-- [ ] T087 [US4] In `client/src/features/tickets/TicketDetailPage.jsx`, call `useTicketLive(id, reload)`. Make sure a reload that ends in 404 (the ticket was reassigned away) shows `NotFoundPage`, which the existing `error?.status === 404` branch already does, and that a live reload does not show the skeleton (the existing `loading && !ticket` keeps the old ticket on screen).
+- [X] T083 [US4] Create `client/src/features/notifications/NotificationsPage.jsx` at `/notifications`: a paged list using the existing `Pagination`, with the same item look, "Mark all as read", and an empty state.
+- [X] T084 [US4] In `client/src/routes.jsx`, add the `/notifications` route inside the signed-in `Layout`, for all three roles.
+- [X] T085 [US4] In `client/src/components/Layout.jsx`, put `<NotificationBell />` in the top bar next to `UserBadge`, in a flex group so phones show menu, bell and avatar.
+- [X] T086 [US4] Create `client/src/features/tickets/hooks/useTicketLive.js`: `useTicketLive(ticketId, onChange)`. It calls `joinTicket(ticketId)` on mount and on id change, and `leaveTicket` on cleanup. It subscribes to `ticketChanged`, calling `onChange()` when `ticketId` matches, and also calls `onChange()` when `reconnectedAt` changes.
+- [X] T087 [US4] In `client/src/features/tickets/TicketDetailPage.jsx`, call `useTicketLive(id, reload)`. Make sure a reload that ends in 404 (the ticket was reassigned away) shows `NotFoundPage`, which the existing `error?.status === 404` branch already does, and that a live reload does not show the skeleton (the existing `loading && !ticket` keeps the old ticket on screen).
 
 **Checkpoint**: quickstart S4 passes (two browsers).
 

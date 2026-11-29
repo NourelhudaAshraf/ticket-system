@@ -15,4 +15,10 @@
     <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" Version="10.3.1" />
   </ItemGroup>
 
+  <!-- The email card is compiled into API.dll, so it is always found, whatever folder the app runs from.
+       Read it with Assembly.GetManifestResourceStream("EmailTemplates.card.html"). -->
+  <ItemGroup>
+    <EmbeddedResource Include="Services\Email\Templates\card.html" LogicalName="EmailTemplates.card.html" />
+  </ItemGroup>
+
 </Project>

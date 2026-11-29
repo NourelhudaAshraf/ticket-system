@@ -122,6 +122,22 @@ public class TicketService(
         return await BuildDetailAsync(user, updated, cancellationToken);
     }
 
+    // Whether this user may see the ticket — the same rule as GET /tickets/{id}, without loading the
+    // ticket itself. The live hub asks this before letting a browser listen to a ticket's updates (FR-136).
+    public async Task<bool> CanViewAsync(CurrentUserInfo user, string ticketId, CancellationToken cancellationToken = default)
+    {
+        if (!ObjectId.TryParse(ticketId, out _))
+        {
+            return false;
+        }
+
+        var filter = Builders<Ticket>.Filter.And(
+            Builders<Ticket>.Filter.Eq(t => t.Id, ticketId),
+            TicketRules.VisibilityFilter(user));
+
+        return await db.Tickets.Find(filter).AnyAsync(cancellationToken);
+    }
+
     // FR-102–FR-105: the customer re-opens their Resolved or Closed ticket with a reason. The reason is
     // saved as a comment FIRST, then the status changes — so a failure in between never leaves a
     // Re-opened ticket without a reason; the customer just sees their reason and can try again (R18).
