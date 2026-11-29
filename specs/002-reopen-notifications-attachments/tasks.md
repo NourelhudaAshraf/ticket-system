@@ -60,7 +60,7 @@ but are exempt from the rule.
   - `categoryRules`: "Choose the category that best matches your problem."
   - `commentRules(hasImages)`: "Write a message or attach an image."; max "Messages can be up to 5,000 characters."
   - `reopenReasonRules`: trimmed 10–2,000 chars, "Tell us why you are re-opening the ticket (at least 10 characters)." / "The reason can be up to 2,000 characters."
-  - `categoryNameRules`: "Category name is required (up to 100 characters)."
+  - `categoryNameRules`: "Category name is required (up to 60 characters)." (60, the API and data-model limit; corrected from 100 during US5)
   - `IMAGE_RULES = { maxFiles: 5, maxBytes: 5 * 1024 * 1024, types: ['image/jpeg','image/png'], extensions: ['.jpg','.jpeg','.png'] }`
   - `validateImages(files, alreadyChosen = 0)`, which returns `{ accepted, errors }`: the files that pass, and messages such as "photo.gif is not allowed. Only JPG and PNG images can be attached.", "big.png is larger than 5 MB.", "You can attach up to 5 images."
   - `applyServerErrors(error, setError, fieldNames)`, which sets field errors from `error.errors` (mapping `images` too) and returns the messages that matched no field, for a form-level summary (FR-141).
@@ -391,9 +391,9 @@ but are exempt from the rule.
 
 **Independent Test**: [quickstart.md](quickstart.md) S5.
 
-- [ ] T088 [P] [US5] Create `client/src/components/ui/FormErrorSummary.jsx`. It shows a red rounded box (`role="alert"`) listing messages that belong to no field, rendering nothing when empty. Use it for the leftover messages returned by `applyServerErrors` (FR-141).
-- [ ] T089 [P] [US5] Create `client/src/components/ui/PasswordChecklist.jsx`. It takes `password` and shows three live rows ("At least 8 characters", "Contains a letter", "Contains a number"), each with a check or a dot icon and `aria-live="polite"`.
-- [ ] T090 [US5] Redesign `client/src/features/auth/RegisterPage.jsx` (FR-142):
+- [X] T088 [P] [US5] Create `client/src/components/ui/FormErrorSummary.jsx`. It shows a red rounded box (`role="alert"`) listing messages that belong to no field, rendering nothing when empty. Use it for the leftover messages returned by `applyServerErrors` (FR-141).
+- [X] T089 [P] [US5] Create `client/src/components/ui/PasswordChecklist.jsx`. It takes `password` and shows three live rows ("At least 8 characters", "Contains a letter", "Contains a number"), each with a check or a dot icon and `aria-live="polite"`.
+- [X] T090 [US5] Redesign `client/src/features/auth/RegisterPage.jsx` (FR-142):
   - keep `AuthCard`, with the subtitle "Create an account to submit and track support tickets.";
   - fields grouped with hints: Name ("As you'd like agents to address you"), Email ("We'll send a verification link here"), Password (`PasswordInput`, which already has a show/hide toggle, plus `PasswordChecklist` under it), Confirm password;
   - all rules from `utils/validation.js`, with `useForm({ mode: 'onTouched' })`;
@@ -402,15 +402,16 @@ but are exempt from the rule.
   - check the layout at 20rem width.
 
   Update the "Check your email" state to the same polish.
-- [ ] T091 [P] [US5] In `client/src/features/auth/LoginPage.jsx`, use `emailRules`, a `required` password message "Password is required.", `mode: 'onTouched'` and `FormErrorSummary` for non-field errors such as `invalid_credentials`.
-- [ ] T092 [P] [US5] In `client/src/features/auth/ForgotPasswordPage.jsx`, use `emailRules`, `mode: 'onTouched'` and `FormErrorSummary`.
-- [ ] T093 [P] [US5] In `client/src/features/auth/ResetPasswordPage.jsx`, use `passwordRules`, `confirmPasswordRules`, `PasswordChecklist`, `mode: 'onTouched'` and `FormErrorSummary`.
-- [ ] T094 [P] [US5] In `client/src/features/admin/components/UserFormModal.jsx`, use `nameRules`/`emailRules`, give the role and category fields specific messages ("Choose a role.", "Agents need at least one category."), and use `mode: 'onTouched'`, `applyServerErrors` and `FormErrorSummary`.
-- [ ] T095 [P] [US5] In `client/src/features/admin/components/CategoryFormModal.jsx`, use `categoryNameRules`, give the default agent the message "Choose the default agent for this category.", and use `mode: 'onTouched'`, `applyServerErrors` and `FormErrorSummary`.
-- [ ] T096 [US5] In `client/src/features/tickets/NewTicketPage.jsx`, use `titleRules`, `descriptionRules` and `categoryRules`, `mode: 'onTouched'`, add a hint under Description ("Include what you expected, what happened, and any error messages"), and use `applyServerErrors` + `FormErrorSummary` in place of the manual loop.
-- [ ] T097 [US5] In `client/src/features/tickets/components/CommentForm.jsx`, take the title from `useAuth().user.role`: "Add a comment" (Customer) or "Reply to customer" (Agent/Admin). Set the button to "Post comment" / "Send reply", add placeholder text, use `mode: 'onTouched'` and `applyServerErrors` + `FormErrorSummary`. Update the top comment (FR-145).
-- [ ] T098 [US5] In `client/src/features/tickets/components/ReopenDialog.jsx`, use `FormErrorSummary` for leftover server messages.
-- [ ] T099 [US5] Redesign `client/src/features/tickets/components/Conversation.jsx` (FR-144):
+- [X] T091 [P] [US5] In `client/src/features/auth/LoginPage.jsx`, use `emailRules`, a `required` password message "Password is required.", `mode: 'onTouched'` and `FormErrorSummary` for non-field errors such as `invalid_credentials`.
+- [X] T092 [P] [US5] In `client/src/features/auth/ForgotPasswordPage.jsx`, use `emailRules`, `mode: 'onTouched'` and `FormErrorSummary`.
+- [X] T093 [P] [US5] In `client/src/features/auth/ResetPasswordPage.jsx`, use `passwordRules`, `confirmPasswordRules`, `PasswordChecklist`, `mode: 'onTouched'` and `FormErrorSummary`.
+- [X] T094 [P] [US5] In `client/src/features/admin/components/UserFormModal.jsx`, use `nameRules`/`emailRules`, give the role field a specific message ("Choose a role."), and use `mode: 'onTouched'`, `applyServerErrors` and `FormErrorSummary`.
+  - *Note (US5):* categories stay optional, as the API allows: the first agent must exist before any category can be created. US6 (T118) replaces this field with a required single category.
+- [X] T095 [P] [US5] In `client/src/features/admin/components/CategoryFormModal.jsx`, use `categoryNameRules`, give the default agent the message "Choose the default agent for this category.", and use `mode: 'onTouched'`, `applyServerErrors` and `FormErrorSummary`.
+- [X] T096 [US5] In `client/src/features/tickets/NewTicketPage.jsx`, use `titleRules`, `descriptionRules` and `categoryRules`, `mode: 'onTouched'`, add a hint under Description ("Include what you expected, what happened, and any error messages"), and use `applyServerErrors` + `FormErrorSummary` in place of the manual loop.
+- [X] T097 [US5] In `client/src/features/tickets/components/CommentForm.jsx`, take the title from `useAuth().user.role`: "Add a comment" (Customer) or "Reply to customer" (Agent/Admin). Set the button to "Post comment" / "Send reply", add placeholder text, use `mode: 'onTouched'` and `applyServerErrors` + `FormErrorSummary`. Update the top comment (FR-145).
+- [X] T098 [US5] In `client/src/features/tickets/components/ReopenDialog.jsx`, use `FormErrorSummary` for leftover server messages.
+- [X] T099 [US5] Redesign `client/src/features/tickets/components/Conversation.jsx` (FR-144):
   - a new prop `currentUserId`;
   - a heading "Conversation" with the comment count;
   - chat-style rows: an initials avatar, then a bubble with author name, a role badge for **every** role (Customer / Agent / Admin, colors as in `Layout`'s `roleBadge`), and `formatDateTime`;
@@ -418,7 +419,7 @@ but are exempt from the rule.
   - re-open reasons get an amber "Re-open reason" label and an amber left border;
   - text keeps line breaks (`whitespace-pre-wrap`), with images via `ImageGallery`;
   - remove the "No replies yet." branch.
-- [ ] T100 [US5] In `client/src/features/tickets/TicketDetailPage.jsx`, render `<Conversation comments={ticket.comments} currentUserId={user.id} />` only when `ticket.comments.length > 0` (FR-143). Check the `user` object's id field name in `auth/AuthContext.jsx` / the `/auth/me` response.
+- [X] T100 [US5] In `client/src/features/tickets/TicketDetailPage.jsx`, render `<Conversation comments={ticket.comments} currentUserId={user.id} />` only when `ticket.comments.length > 0` (FR-143). Check the `user` object's id field name in `auth/AuthContext.jsx` / the `/auth/me` response.
 
 **Checkpoint**: quickstart S5 passes.
 

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router";
 import { useAuth } from "../auth/useAuth.js";
 import NotificationBell from "../features/notifications/NotificationBell.jsx";
+import { initials, roleBadge } from "../utils/roles.js";
 
 // Small outline icons (24×24 grid, drawn with the current text color). Sizes come from classes.
 const icons = {
@@ -54,21 +55,6 @@ const linksByRole = {
 };
 
 // Each role gets its own badge color.
-const roleBadge = {
-  Customer: "bg-emerald-100 text-emerald-700",
-  Agent: "bg-sky-100 text-sky-700",
-  Admin: "bg-violet-100 text-violet-700",
-};
-
-// "Nour Elhoda" → "NE"; "nour" → "N".
-function initials(name) {
-  return name
-    .split(" ")
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0].toUpperCase())
-    .join("");
-}
 
 // Logo, the role's links, and the red Sign out button at the bottom.
 // Used twice: fixed on the left from md (48rem), and as a slide-in drawer on phones.

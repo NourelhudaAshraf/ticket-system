@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { reopenTicket } from '../../../api/tickets.js'
 import Button from '../../../components/ui/Button.jsx'
+import FormErrorSummary from '../../../components/ui/FormErrorSummary.jsx'
 import ImagePicker from '../../../components/ui/ImagePicker.jsx'
 import Modal from '../../../components/ui/Modal.jsx'
 import Textarea from '../../../components/ui/Textarea.jsx'
@@ -24,11 +25,14 @@ export default function ReopenDialog({ ticketId, open, onClose, onReopened }) {
   // Optional screenshots of the problem that came back.
   const [images, setImages] = useState([])
   const [imagesError, setImagesError] = useState(null)
+  // Server messages that belong to no field (e.g. upload_failed), shown at the top of the form.
+  const [formErrors, setFormErrors] = useState([])
 
   function clear() {
     reset()
     setImages([])
     setImagesError(null)
+    setFormErrors([])
   }
 
   function close() {
@@ -38,6 +42,7 @@ export default function ReopenDialog({ ticketId, open, onClose, onReopened }) {
 
   async function onSubmit({ reason }) {
     setImagesError(null)
+    setFormErrors([])
     try {
       const updated = await reopenTicket(ticketId, { reason: reason.trim(), images })
       toast.success('Ticket re-opened. The agent has been told.')
@@ -55,7 +60,7 @@ export default function ReopenDialog({ ticketId, open, onClose, onReopened }) {
         setImagesError(error.errors.images.join(' '))
         return
       }
-      applyServerErrors(error, setError, ['reason']).forEach((message) => toast.error(message))
+      setFormErrors(applyServerErrors(error, setError, ['reason']))
     }
   }
 
@@ -76,6 +81,7 @@ export default function ReopenDialog({ ticketId, open, onClose, onReopened }) {
       }
     >
       <form id={formId} onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
+        <FormErrorSummary messages={formErrors} />
         <p className="text-sm text-slate-600">
           Tell the agent what is still wrong. Your reason is added to the conversation.
         </p>

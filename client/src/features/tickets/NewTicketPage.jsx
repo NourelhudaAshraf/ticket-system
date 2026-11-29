@@ -6,6 +6,7 @@ import { createTicket } from '../../api/tickets.js'
 import { useAuth } from '../../auth/useAuth.js'
 import UnverifiedBanner from '../../components/UnverifiedBanner.jsx'
 import Button from '../../components/ui/Button.jsx'
+import FormErrorSummary from '../../components/ui/FormErrorSummary.jsx'
 import ImagePicker from '../../components/ui/ImagePicker.jsx'
 import Input from '../../components/ui/Input.jsx'
 import LinkButton from '../../components/ui/LinkButton.jsx'
@@ -13,6 +14,7 @@ import Select from '../../components/ui/Select.jsx'
 import Textarea from '../../components/ui/Textarea.jsx'
 import { useToast } from '../../components/ui/useToast.js'
 import { useApi } from '../../hooks/useApi.js'
+import { applyServerErrors, categoryRules, descriptionRules, titleRules } from '../../utils/validation.js'
 
 const PRIORITIES = ['Low', 'Medium', 'High', 'Urgent']
 const FORM_FIELDS = ['title', 'description', 'categoryId', 'priority']
@@ -32,43 +34,35 @@ export default function NewTicketPage() {
     handleSubmit,
     setError,
     formState: { errors, isSubmitting },
-  } = useForm({ defaultValues: { title: '', description: '', categoryId: '', priority: 'Medium' } })
+  } = useForm({ mode: 'onTouched', defaultValues: { title: '', description: '', categoryId: '', priority: 'Medium' } })
 
   // The files live outside react-hook-form: they are File objects, not text inputs.
   const [images, setImages] = useState([])
   const [imagesError, setImagesError] = useState(null)
-  // Upload problems that are not about one field (storage down, request too large).
-  const [formError, setFormError] = useState(null)
+  // Server messages that belong to no field (e.g. upload_failed, request_too_large), shown on top.
+  const [formErrors, setFormErrors] = useState([])
 
   const canSubmit = user.emailVerified
 
   async function onSubmit(values) {
     setImagesError(null)
-    setFormError(null)
+    setFormErrors([])
     try {
-      const ticket = await createTicket({ ...values, images })
+      const ticket = await createTicket({ ...values, title: values.title.trim(), description: values.description.trim(), images })
       toast.success('Your ticket was submitted.')
       navigate(`/tickets/${ticket.id}`)
     } catch (error) {
-      // Field errors next to their fields; the rest in a toast.
-      let shown = false
-      for (const [field, messages] of Object.entries(error.errors)) {
-        if (FORM_FIELDS.includes(field)) {
-          setError(field, { message: messages[0] })
-          shown = true
-        }
-      }
-      if (error.errors.images) {
-        setImagesError(error.errors.images.join(' '))
-        shown = true
-      }
+      // The category was deleted while the form was open: ask for another one, under that field.
       if (error.code === 'category_deleted') {
-        setError('categoryId', { message: error.message })
-      } else if (error.code === 'upload_failed' || error.code === 'request_too_large') {
-        setFormError(error.message)
-      } else if (!shown) {
-        toast.error(error.message)
+        setError('categoryId', { type: 'server', message: error.message })
+        return
       }
+      // Image problems go under the picker; the rest under their fields or in the summary.
+      const { images: imageMessages, ...fieldErrors } = error.errors ?? {}
+      if (imageMessages) setImagesError(imageMessages.join(' '))
+      const leftover = applyServerErrors({ ...error, errors: fieldErrors }, setError, FORM_FIELDS)
+      // applyServerErrors adds the general message when no field matched; skip it if the picker shows it.
+      setFormErrors(imageMessages && leftover.length === 1 && leftover[0] === error.message ? [] : leftover)
     }
   }
 
@@ -83,25 +77,22 @@ export default function NewTicketPage() {
         noValidate
         className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6"
       >
+        <FormErrorSummary messages={formErrors} />
+
         <Input
           label="Title"
           maxLength={150}
           error={errors.title?.message}
-          {...register('title', {
-            validate: (value) => value.trim().length > 0 || 'Enter a title.',
-            maxLength: { value: 150, message: 'Use at most 150 characters.' },
-          })}
+          {...register('title', titleRules)}
         />
 
         <Textarea
           label="Description"
+          hint="Include what you expected, what happened, and any error messages"
           rows={8}
           maxLength={5000}
           error={errors.description?.message}
-          {...register('description', {
-            validate: (value) => value.trim().length > 0 || 'Describe the problem.',
-            maxLength: { value: 5000, message: 'Use at most 5,000 characters.' },
-          })}
+          {...register('description', descriptionRules)}
         />
 
         <ImagePicker
@@ -120,7 +111,7 @@ export default function NewTicketPage() {
             label="Category"
             disabled={categories.loading}
             error={errors.categoryId?.message}
-            {...register('categoryId', { required: 'Choose a category.' })}
+            {...register('categoryId', categoryRules)}
           >
             <option value="">{categories.loading ? 'Loading…' : 'Choose a category'}</option>
             {categories.data?.map((c) => (
@@ -140,11 +131,6 @@ export default function NewTicketPage() {
         </div>
 
         {categories.error && <p className="text-sm text-red-600">{categories.error.message}</p>}
-        {formError && (
-          <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
-            {formError}
-          </p>
-        )}
 
         <div className="flex flex-col-reverse gap-3 md:flex-row md:justify-end">
           <LinkButton to="/tickets" variant="secondary">

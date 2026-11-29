@@ -62,9 +62,10 @@ export const reopenReasonRules = {
   },
 }
 
+// 60, the same limit as the API's CategoryRequest (data-model: name 1–60 chars).
 export const categoryNameRules = {
-  validate: (value) => trimmedLength(value) > 0 || 'Category name is required (up to 100 characters).',
-  maxLength: { value: 100, message: 'Category name is required (up to 100 characters).' },
+  validate: (value) => trimmedLength(value) > 0 || 'Category name is required (up to 60 characters).',
+  maxLength: { value: 60, message: 'Category name is required (up to 60 characters).' },
 }
 
 // Same limits as the API (FR-111, FR-112). The server checks the file's real content; the browser

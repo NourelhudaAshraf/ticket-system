@@ -1,11 +1,13 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { createUser, updateUser } from '../../../api/users.js'
 import Button from '../../../components/ui/Button.jsx'
+import FormErrorSummary from '../../../components/ui/FormErrorSummary.jsx'
 import Input from '../../../components/ui/Input.jsx'
 import Modal from '../../../components/ui/Modal.jsx'
 import Select from '../../../components/ui/Select.jsx'
 import { useToast } from '../../../components/ui/useToast.js'
+import { applyServerErrors, emailRules, nameRules } from '../../../utils/validation.js'
 
 const ROLES = ['Customer', 'Agent', 'Admin']
 
@@ -15,6 +17,8 @@ const ROLES = ['Customer', 'Agent', 'Admin']
 export default function UserFormModal({ open, user, categories, onClose, onSaved }) {
   const toast = useToast()
   const editing = !!user
+  // Server messages that belong to no field, e.g. "This agent is a category's default agent…".
+  const [formErrors, setFormErrors] = useState([])
   const {
     register,
     handleSubmit,
@@ -22,7 +26,13 @@ export default function UserFormModal({ open, user, categories, onClose, onSaved
     reset,
     setError,
     formState: { errors, isSubmitting },
-  } = useForm()
+  } = useForm({ mode: 'onTouched' })
+
+  // Closing also clears any server messages, so the next opening starts clean.
+  function close() {
+    setFormErrors([])
+    onClose()
+  }
 
   // Fill the form each time the dialog opens (empty for an invite, the user's values for an edit).
   useEffect(() => {
@@ -42,30 +52,29 @@ export default function UserFormModal({ open, user, categories, onClose, onSaved
   async function onSubmit(values) {
     // Customers and admins never have categories.
     const categoryIds = values.role === 'Agent' ? (values.categoryIds || []) : []
+    setFormErrors([])
     try {
       const saved = editing
-        ? await updateUser(user.id, { name: values.name, role: values.role, categoryIds })
-        : await createUser({ name: values.name, email: values.email, role: 'Agent', categoryIds })
+        ? await updateUser(user.id, { name: values.name.trim(), role: values.role, categoryIds })
+        : await createUser({ name: values.name.trim(), email: values.email.trim(), role: 'Agent', categoryIds })
       toast.success(editing ? 'User saved.' : `Invitation sent to ${saved.email}.`)
       onSaved(saved)
     } catch (error) {
-      if (error.code === 'email_taken') return setError('email', { message: error.message })
-      // e.g. "This agent is a category's default agent; choose another default agent first."
-      if (error.code === 'agent_is_default') return setError('root', { message: error.message })
-      const fields = Object.entries(error.errors).filter(([field]) => ['name', 'email', 'role', 'categoryIds'].includes(field))
-      if (fields.length) fields.forEach(([field, messages]) => setError(field, { message: messages[0] }))
-      else toast.error(error.message)
+      // Field problems (email_taken, name, categories…) go under their fields; the rest (e.g.
+      // agent_is_default) in the summary at the top.
+      if (error.code === 'email_taken') return setError('email', { type: 'server', message: error.message })
+      setFormErrors(applyServerErrors(error, setError, ['name', 'email', 'role', 'categoryIds']))
     }
   }
 
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={close}
       title={editing ? `Edit ${user.name}` : 'Invite agent'}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" onClick={close}>
             Cancel
           </Button>
           <Button type="submit" form="user-form" loading={isSubmitting}>
@@ -75,13 +84,11 @@ export default function UserFormModal({ open, user, categories, onClose, onSaved
       }
     >
       <form id="user-form" onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
+        <FormErrorSummary messages={formErrors} />
         <Input
           label="Name"
           error={errors.name?.message}
-          {...register('name', {
-            validate: (value) => value.trim().length > 0 || 'Enter a name.',
-            maxLength: { value: 100, message: 'Use at most 100 characters.' },
-          })}
+          {...register('name', nameRules)}
         />
 
         {editing ? (
@@ -94,15 +101,12 @@ export default function UserFormModal({ open, user, categories, onClose, onSaved
             label="Email"
             type="email"
             error={errors.email?.message}
-            {...register('email', {
-              required: 'Enter an email.',
-              pattern: { value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: 'Enter a valid email address.' },
-            })}
+            {...register('email', emailRules)}
           />
         )}
 
         {editing && (
-          <Select label="Role" value={role ?? ''} error={errors.role?.message} {...register('role')}>
+          <Select label="Role" value={role ?? ''} error={errors.role?.message} {...register('role', { required: 'Choose a role.' })}>
             {ROLES.map((r) => (
               <option key={r} value={r}>
                 {r}
@@ -140,7 +144,6 @@ export default function UserFormModal({ open, user, categories, onClose, onSaved
           </p>
         )}
 
-        {errors.root && <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{errors.root.message}</p>}
       </form>
     </Modal>
   )

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { getTicket } from '../../api/tickets.js'
+import { useAuth } from '../../auth/useAuth.js'
 import Button from '../../components/ui/Button.jsx'
 import ImageGallery from '../../components/ui/ImageGallery.jsx'
 import Skeleton from '../../components/ui/Skeleton.jsx'
@@ -20,6 +21,7 @@ import { useTicketLive } from './hooks/useTicketLive.js'
 // ticket.permissions (computed by the API), so the page never guesses.
 export default function TicketDetailPage() {
   const { id } = useParams()
+  const { user } = useAuth()
   const navigate = useNavigate()
   const toast = useToast()
   const { data: ticket, loading, error, reload } = useApi(() => getTicket(id), [id])
@@ -62,7 +64,8 @@ export default function TicketDetailPage() {
           <ImageGallery attachments={ticket.attachments} />
         </section>
 
-        <Conversation comments={ticket.comments} />
+        {/* Only when there is something to show (FR-143); own messages are marked by the user's id. */}
+        {ticket.comments.length > 0 && <Conversation comments={ticket.comments} currentUserId={user.id} />}
 
         {ticket.permissions.canComment ? (
           <CommentForm ticketId={ticket.id} onAdded={reload} />

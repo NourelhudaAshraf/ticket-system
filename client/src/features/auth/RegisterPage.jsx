@@ -1,46 +1,53 @@
 import { useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { Link } from 'react-router'
 import { register as registerAccount, resendVerification } from '../../api/auth.js'
 import Button from '../../components/ui/Button.jsx'
+import FormErrorSummary from '../../components/ui/FormErrorSummary.jsx'
 import Input from '../../components/ui/Input.jsx'
+import PasswordChecklist from '../../components/ui/PasswordChecklist.jsx'
 import PasswordInput from '../../components/ui/PasswordInput.jsx'
 import { useToast } from '../../components/ui/useToast.js'
+import { applyServerErrors, confirmPasswordRules, emailRules, nameRules, passwordRules } from '../../utils/validation.js'
 import AuthCard from './AuthCard.jsx'
 
 const linkClass = 'font-medium text-indigo-600 hover:text-indigo-800'
 
-// Self-service sign-up (always a Customer). Same rules as the API: name 1–100 characters, a valid
-// email, password ≥ 8 characters with a letter and a digit. Afterwards the user must click the
-// emailed link before they can submit tickets.
+// Self-service sign-up (always a Customer), FR-142. Same rules as the API: name 1–100 characters, a
+// valid email, password ≥ 8 characters with a letter and a digit. Each field has a hint, the password
+// shows a live checklist, and messages appear when a field is left (mode: 'onTouched'). Afterwards the
+// user must click the emailed link before they can submit tickets.
 export default function RegisterPage() {
   const toast = useToast()
   const [sentTo, setSentTo] = useState(null)
   const [emailTaken, setEmailTaken] = useState(false)
   const [resending, setResending] = useState(false)
+  const [formErrors, setFormErrors] = useState([])
   const {
     register,
     handleSubmit,
     getValues,
     setError,
+    control,
     formState: { errors, isSubmitting },
-  } = useForm()
+  } = useForm({ mode: 'onTouched', defaultValues: { name: '', email: '', password: '', confirmPassword: '' } })
+
+  // Re-renders this page as the password changes, so the checklist updates while typing.
+  const password = useWatch({ control, name: 'password' })
 
   async function onSubmit({ name, email, password }) {
     setEmailTaken(false)
+    setFormErrors([])
     try {
-      await registerAccount({ name, email, password })
-      setSentTo(email)
+      await registerAccount({ name: name.trim(), email: email.trim(), password })
+      setSentTo(email.trim())
     } catch (error) {
       if (error.code === 'email_taken') {
-        setError('email', { message: error.message })
+        setError('email', { type: 'server', message: error.message })
         setEmailTaken(true)
         return
       }
-      // Field problems go under their fields; anything else in a toast.
-      const fields = Object.entries(error.errors).filter(([field]) => ['name', 'email', 'password'].includes(field))
-      if (fields.length) fields.forEach(([field, messages]) => setError(field, { message: messages[0] }))
-      else toast.error(error.message)
+      setFormErrors(applyServerErrors(error, setError, ['name', 'email', 'password']))
     }
   }
 
@@ -59,11 +66,16 @@ export default function RegisterPage() {
   if (sentTo) {
     return (
       <AuthCard title="Check your email" subtitle="One more step to finish your account.">
-        <div className="space-y-4 text-sm text-slate-600">
-          <p>
-            We sent a verification link to <strong>{sentTo}</strong>. Open it to confirm your email; the link is valid
-            for 24 hours.
-          </p>
+        <div className="space-y-5 text-sm text-slate-600">
+          <div className="flex items-start gap-3 rounded-2xl bg-indigo-50 p-4 text-indigo-900">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="mt-0.5 size-6 shrink-0 text-indigo-500" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 0 1-2.25 2.25h-15a2.25 2.25 0 0 1-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0 0 19.5 4.5h-15a2.25 2.25 0 0 0-2.25 2.25m19.5 0v.243a2.25 2.25 0 0 1-1.07 1.916l-7.5 4.615a2.25 2.25 0 0 1-2.36 0L3.32 8.91a2.25 2.25 0 0 1-1.07-1.916V6.75" />
+            </svg>
+            <p className="break-words">
+              We sent a verification link to <strong>{sentTo}</strong>. Open it to confirm your email; the link is valid
+              for 24 hours.
+            </p>
+          </div>
           <p>Didn&apos;t get it? Check your spam folder, or send it again.</p>
           <Button variant="secondary" loading={resending} onClick={sendAgain} className="md:w-full">
             Send again
@@ -79,27 +91,27 @@ export default function RegisterPage() {
   }
 
   return (
-    <AuthCard title="Create your account" subtitle="Submit and track your support tickets.">
-      <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
+    <AuthCard title="Create your account" subtitle="Create an account to submit and track support tickets.">
+      <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-5">
+        <FormErrorSummary messages={formErrors} />
+
         <Input
           label="Name"
+          hint="As you'd like agents to address you"
           autoComplete="name"
+          maxLength={100}
           error={errors.name?.message}
-          {...register('name', {
-            validate: (value) => value.trim().length > 0 || 'Enter your name.',
-            maxLength: { value: 100, message: 'Use at most 100 characters.' },
-          })}
+          {...register('name', nameRules)}
         />
+
         <div>
           <Input
             label="Email"
+            hint="We'll send a verification link here"
             type="email"
             autoComplete="email"
             error={errors.email?.message}
-            {...register('email', {
-              required: 'Enter your email.',
-              pattern: { value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: 'Enter a valid email address.' },
-            })}
+            {...register('email', emailRules)}
           />
           {emailTaken && (
             <p className="mt-1 text-sm text-slate-600">
@@ -110,23 +122,21 @@ export default function RegisterPage() {
             </p>
           )}
         </div>
+
         <PasswordInput
           label="Password"
           autoComplete="new-password"
           error={errors.password?.message}
-          {...register('password', {
-            required: 'Choose a password.',
-            minLength: { value: 8, message: 'Use at least 8 characters.' },
-            pattern: { value: /^(?=.*[A-Za-z])(?=.*\d).+$/, message: 'Use at least one letter and one digit.' },
-          })}
-        />
+          {...register('password', passwordRules)}
+        >
+          <PasswordChecklist password={password} />
+        </PasswordInput>
+
         <PasswordInput
           label="Confirm password"
           autoComplete="new-password"
           error={errors.confirmPassword?.message}
-          {...register('confirmPassword', {
-            validate: (value) => value === getValues('password') || 'The passwords do not match.',
-          })}
+          {...register('confirmPassword', confirmPasswordRules(getValues))}
         />
 
         <Button type="submit" loading={isSubmitting} className="md:w-full">

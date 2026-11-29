@@ -3,11 +3,13 @@ import { useForm, useWatch } from 'react-hook-form'
 import { listAgents } from '../../../api/agents.js'
 import { createCategory, updateCategory } from '../../../api/categories.js'
 import Button from '../../../components/ui/Button.jsx'
+import FormErrorSummary from '../../../components/ui/FormErrorSummary.jsx'
 import Input from '../../../components/ui/Input.jsx'
 import Modal from '../../../components/ui/Modal.jsx'
 import Select from '../../../components/ui/Select.jsx'
 import { useToast } from '../../../components/ui/useToast.js'
 import { useApi } from '../../../hooks/useApi.js'
+import { applyServerErrors, categoryNameRules } from '../../../utils/validation.js'
 
 // One dialog for "New category" (category = null) and "Edit category" (rename / change default agent).
 // The default agent is required; saving adds that agent to the category.
@@ -27,13 +29,21 @@ export default function CategoryFormModal({ open, category, onClose, onSaved }) 
     reset,
     setError,
     formState: { errors, isSubmitting },
-  } = useForm()
+  } = useForm({ mode: 'onTouched' })
 
   // Keeps the Default agent dropdown's label in sync when reset() fills the form.
   const defaultAgentId = useWatch({ control, name: 'defaultAgentId' })
 
   // Values waiting for "Replace default agent?" to be confirmed (null = no confirmation open).
   const [pending, setPending] = useState(null)
+  // Server messages that belong to no field.
+  const [formErrors, setFormErrors] = useState([])
+
+  // Closing also clears any server messages, so the next opening starts clean.
+  function close() {
+    setFormErrors([])
+    onClose()
+  }
 
   // Fill the form each time the dialog opens.
   useEffect(() => {
@@ -67,19 +77,16 @@ export default function CategoryFormModal({ open, category, onClose, onSaved }) 
       name: values.name.trim(),
       defaultAgentId: values.defaultAgentId,
     }
+    setFormErrors([])
     try {
       const saved = editing ? await updateCategory(category.id, body) : await createCategory(body)
       toast.success(editing ? 'Category saved.' : `Category “${saved.name}” created.`)
       onSaved(saved)
     } catch (error) {
-      if (error.code === 'name_taken') return setError('name', { message: error.message })
+      if (error.code === 'name_taken') return setError('name', { type: 'server', message: error.message })
       if (error.code === 'agent_not_eligible')
-        return setError('defaultAgentId', {
-          message: 'Choose a user with the Agent role.',
-        })
-      const fields = Object.entries(error.errors).filter(([field]) => ['name', 'defaultAgentId'].includes(field))
-      if (fields.length) fields.forEach(([field, messages]) => setError(field, { message: messages[0] }))
-      else toast.error(error.message)
+        return setError('defaultAgentId', { type: 'server', message: 'Choose a user with the Agent role.' })
+      setFormErrors(applyServerErrors(error, setError, ['name', 'defaultAgentId']))
     }
   }
 
@@ -87,11 +94,11 @@ export default function CategoryFormModal({ open, category, onClose, onSaved }) 
     <>
       <Modal
         open={open}
-        onClose={onClose}
+        onClose={close}
         title={editing ? `Edit ${category.name}` : 'New category'}
         footer={
           <>
-            <Button variant="secondary" onClick={onClose}>
+            <Button variant="secondary" onClick={close}>
               Cancel
             </Button>
             <Button type="submit" form="category-form" loading={isSubmitting}>
@@ -101,13 +108,11 @@ export default function CategoryFormModal({ open, category, onClose, onSaved }) 
         }
       >
         <form id="category-form" onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
+          <FormErrorSummary messages={formErrors} />
           <Input
             label="Name"
             error={errors.name?.message}
-            {...register('name', {
-              validate: (value) => value.trim().length > 0 || 'Enter a name.',
-              maxLength: { value: 60, message: 'Use at most 60 characters.' },
-            })}
+            {...register('name', categoryNameRules)}
           />
 
           <div>
@@ -116,7 +121,7 @@ export default function CategoryFormModal({ open, category, onClose, onSaved }) 
               value={defaultAgentId ?? ''}
               error={errors.defaultAgentId?.message}
               {...register('defaultAgentId', {
-                required: 'Choose a default agent.',
+                required: 'Choose the default agent for this category.',
               })}
             >
               <option value="">Choose an agent</option>
