@@ -44,7 +44,7 @@ const linksByRole = {
   ],
   Agent: [
     { to: "/queue", label: "My queue", icon: "queue" },
-    { to: "/categories", label: "Categories", icon: "folder" },
+    { to: "/categories", label: "My category", icon: "folder" },
   ],
   Admin: [
     { to: "/admin/dashboard", label: "Dashboard", icon: "dashboard" },

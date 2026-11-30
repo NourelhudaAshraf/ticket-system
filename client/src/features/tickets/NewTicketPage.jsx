@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { useNavigate } from 'react-router'
 import { listCategories } from '../../api/categories.js'
 import { createTicket } from '../../api/tickets.js'
@@ -33,8 +33,11 @@ export default function NewTicketPage() {
     register,
     handleSubmit,
     setError,
+    control,
     formState: { errors, isSubmitting },
   } = useForm({ mode: 'onTouched', defaultValues: { title: '', description: '', categoryId: '', priority: 'Medium' } })
+  // Re-render as the text changes, for the character counters.
+  const [title, description] = useWatch({ control, name: ['title', 'description'] })
 
   // The files live outside react-hook-form: they are File objects, not text inputs.
   const [images, setImages] = useState([])
@@ -82,6 +85,7 @@ export default function NewTicketPage() {
         <Input
           label="Title"
           maxLength={150}
+          count={title?.length ?? 0}
           error={errors.title?.message}
           {...register('title', titleRules)}
         />
@@ -91,6 +95,7 @@ export default function NewTicketPage() {
           hint="Include what you expected, what happened, and any error messages"
           rows={8}
           maxLength={5000}
+          count={description?.length ?? 0}
           error={errors.description?.message}
           {...register('description', descriptionRules)}
         />

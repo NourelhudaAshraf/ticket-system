@@ -3,6 +3,7 @@ using API.Data;
 using API.Helpers.Email;
 using API.Helpers.Notifications;
 using API.Models.Entities;
+using API.Models.Enums;
 using API.Services.Email;
 using API.Services.Notifications;
 using Microsoft.AspNetCore.SignalR;

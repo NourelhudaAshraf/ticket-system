@@ -26,6 +26,7 @@
 - **FR-008 (attachments)**, previously removed, is reintroduced in a narrower form: images only (FR-110–FR-116).
 - **FR-021–FR-023 and User Story 3 (ticket-update notifications)**, previously removed, are reintroduced as status emails (FR-120–FR-125) and in-app live notifications (FR-130–FR-137).
 - **FR-028 (dashboard)** now also counts the Re-opened status.
+- **FR-016 (reassign)**, **FR-025 (users)** and **FR-026 (categories)** change with FR-146–FR-151: an agent belongs to exactly one category (their department) instead of one or more; reassigning picks an agent and the ticket follows to that agent's category; a category with agents other than its default agent cannot be deleted.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -126,6 +127,41 @@ Users see validation messages that tell them exactly what is wrong and how to fi
 
 ---
 
+### User Story 6 - One department per agent (Priority: P2)
+
+Every agent works in exactly one category, like a department. Admins choose that category when inviting or editing an agent, an agent's queue of category tickets is simply their department's tickets, and reassigning a ticket means picking an agent — the ticket moves to that agent's department.
+
+**Why this priority**: Matches how support teams are organised and removes the confusion of agents spread over several categories.
+
+**Independent Test**: [quickstart.md](quickstart.md) S7.
+
+**Acceptance Scenarios**:
+
+1. **Given** an admin inviting or editing an agent, **When** they save, **Then** exactly one category must be chosen ("Choose a department for this agent.").
+2. **Given** an agent stored with several categories before this change, **When** the app starts, **Then** they keep one: the category they are default agent of, otherwise the first.
+3. **Given** a category that still has agents other than its default agent, **When** the admin deletes it, **Then** the delete is refused with "Move this category's agents to another category first."
+4. **Given** a category whose only agent is its default agent, **When** the admin deletes it, **Then** it is deleted and that agent is left with no department; they see only tickets assigned to them until an admin gives them one.
+5. **Given** an agent or admin reassigning a ticket, **When** they pick an agent, **Then** the ticket's category becomes that agent's department.
+
+---
+
+### User Story 7 - Restore a deleted category on purpose (Priority: P3)
+
+An admin who creates a category with the name of a deleted one is asked whether to bring the old one back, instead of getting a confusing "name already exists". Restoring keeps the old category (same name, its old tickets) with the default agent the admin just chose; cancelling saves nothing.
+
+**Why this priority**: Avoids a confusing error and duplicate categories; rare in daily use.
+
+**Independent Test**: [quickstart.md](quickstart.md) S8.
+
+**Acceptance Scenarios**:
+
+1. **Given** a deleted category "Billing", **When** the admin creates "billing", **Then** nothing is saved and they are asked "A deleted category with this name already exists. Do you want to restore it?".
+2. **Given** that question, **When** they choose Restore, **Then** "Billing" is back with its old tickets and the default agent chosen in the form, who moves into it.
+3. **Given** that question, **When** they choose Cancel, **Then** nothing changes and they can type another name.
+4. **Given** an active category "Billing", **When** the admin creates "billing", **Then** they see "A category with this name already exists." as before.
+
+---
+
 ### Edge Cases
 
 - A customer tries to re-open a ticket that belongs to someone else → refused.
@@ -139,6 +175,9 @@ Users see validation messages that tell them exactly what is wrong and how to fi
 - A file has a .jpg name but is not actually an image → refused.
 - Email sending fails or is slow → the user's action still succeeds immediately; failure is logged.
 - Tickets created before this change that have a "related ticket" link → the link is simply no longer shown.
+- An agent's department is deleted (they were its default agent) → they keep their assigned tickets, see no department queue, and show "No department" to admins until moved (FR-147).
+- An admin tries to delete a category that still has other agents → refused until those agents are moved (FR-148).
+- A category's default agent is moved to another department or stops being an agent → refused; another default agent must be chosen first.
 
 ## Requirements *(mandatory)*
 
@@ -194,11 +233,28 @@ Users see validation messages that tell them exactly what is wrong and how to fi
 - **FR-144**: The conversation MUST show each comment's author name, role badge, timestamp, text (keeping line breaks), and image thumbnails; the viewer's own comments MUST be visually distinguished; re-open reasons MUST carry a "Re-open reason" label.
 - **FR-145**: The comment box title MUST replace "Reply" with "Add a comment" for customers and "Reply to customer" for agents and admins.
 
+**One department per agent (US6)**
+
+- **FR-146**: Every agent MUST belong to exactly one category (their department); customers and admins belong to none. Exception for a new system: while no category exists, an agent may be invited without one, because a category needs an existing agent as its default agent; creating that category with them as default agent moves them into it.
+- **FR-147**: An agent with no department (only possible after their department was deleted) MUST see only tickets assigned to them until an admin gives them one.
+- **FR-148**: Deleting a category MUST be refused (`422 category_has_agents`) while agents other than its default agent belong to it. When it is deleted, its default agent is left with no department.
+- **FR-149**: An existing category's default agent MUST belong to it. A new or restored category's default agent MAY be an agent with no department, or one who is not the default agent of their current department; they move into the new category.
+- **FR-150**: Reassigning a ticket MUST mean choosing an agent; the ticket's category becomes that agent's department. Agents with no department cannot be chosen.
+- **FR-151**: On startup, an agent stored with several categories MUST keep one: the one they are default agent of, otherwise the first.
+
+**Restoring a deleted category (US7)**
+
+- **FR-152**: Creating a category whose name (ignoring case and surrounding spaces) belongs to a deleted category MUST answer `409 category_deleted_exists` with that category's `categoryId`. Nothing is saved.
+- **FR-153**: `POST /categories/{id}/restore` with a `defaultAgentId` MUST bring a deleted category back: same id and name, its old tickets included, with that default agent (who must meet the create rule of FR-149, and moves into it). A category that does not exist or is not deleted answers 404.
+- **FR-154**: A name used by a category that is not deleted MUST still answer `409 name_taken`. Renaming a category to a deleted category's name also answers `409 name_taken`, because restoring is only offered when creating.
+- **FR-155**: The admin's ticket list MUST let the admin filter by a deleted category too, labelled "(deleted)", so tickets left in it can be found and reassigned. Every other category list (new-ticket form, pickers, agent pages) keeps showing active categories only.
+
 ### Key Entities *(include if feature involves data)*
 
 - **Ticket** *(changed)*: gains the Re-opened status and a list of description image attachments; loses the related-ticket link.
 - **Comment** *(changed)*: gains a list of image attachments and a flag (or type) marking it as a re-open reason.
 - **Attachment** *(new)*: an image attached to a ticket description or a comment, stored in Cloudinary. Attributes: original file name, type (JPG or PNG), size, Cloudinary reference (public id and URL), uploaded by, uploaded date.
+- **User** *(changed)*: an agent's list of categories becomes a single category (their department), empty only when their department was deleted.
 - **Notification** *(new)*: an in-app message for one user. Attributes: recipient, ticket, ticket title, type (new comment, status changed, re-opened, assigned), short message, actor (who caused it), created date, read flag.
 
 ## Success Criteria *(mandatory)*

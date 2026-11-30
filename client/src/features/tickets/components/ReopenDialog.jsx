@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { reopenTicket } from '../../../api/tickets.js'
 import Button from '../../../components/ui/Button.jsx'
 import FormErrorSummary from '../../../components/ui/FormErrorSummary.jsx'
@@ -20,8 +20,11 @@ export default function ReopenDialog({ ticketId, open, onClose, onReopened }) {
     handleSubmit,
     reset,
     setError,
+    control,
     formState: { errors, isSubmitting },
   } = useForm({ mode: 'onTouched', defaultValues: { reason: '' } })
+  // For the character counter.
+  const reason = useWatch({ control, name: 'reason' })
   // Optional screenshots of the problem that came back.
   const [images, setImages] = useState([])
   const [imagesError, setImagesError] = useState(null)
@@ -89,6 +92,7 @@ export default function ReopenDialog({ ticketId, open, onClose, onReopened }) {
           label="Why are you re-opening it?"
           rows={5}
           maxLength={2000}
+          count={reason?.length ?? 0}
           placeholder="For example: the error came back this morning when I tried to log in."
           error={errors.reason?.message}
           {...register('reason', reopenReasonRules)}

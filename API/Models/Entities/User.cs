@@ -26,10 +26,11 @@ public class User
 
     public UserRole Role { get; set; }
 
-    // Agents only (zero or more); MUST be empty for Customer and Admin. Each entry is a category's
-    // ObjectId, stored as ObjectId in MongoDB but handled as strings in C#.
+    // The agent's category: the one category they work in (FR-146). Null for customers and admins,
+    // and for an agent whose category was deleted until an admin gives them a new one (FR-147).
+    // Stored as an ObjectId in MongoDB but handled as a string in C#.
     [BsonRepresentation(BsonType.ObjectId)]
-    public List<string> CategoryIds { get; set; } = [];
+    public string? CategoryId { get; set; }
 
     // Customers must verify their email before submitting tickets (FR-002); invited users are
     // verified when they set their password.

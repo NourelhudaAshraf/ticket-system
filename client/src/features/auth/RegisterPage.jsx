@@ -34,6 +34,7 @@ export default function RegisterPage() {
 
   // Re-renders this page as the password changes, so the checklist updates while typing.
   const password = useWatch({ control, name: 'password' })
+  const name = useWatch({ control, name: 'name' })
 
   async function onSubmit({ name, email, password }) {
     setEmailTaken(false)
@@ -100,6 +101,7 @@ export default function RegisterPage() {
           hint="As you'd like agents to address you"
           autoComplete="name"
           maxLength={100}
+          count={name?.length ?? 0}
           error={errors.name?.message}
           {...register('name', nameRules)}
         />

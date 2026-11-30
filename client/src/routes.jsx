@@ -56,7 +56,7 @@ export const router = createBrowserRouter([
 
       // Agent
       { path: 'queue', element: only(['Agent'], <AgentQueuePage />) },
-      { path: 'categories/:categoryId?', element: only(['Agent'], <CategoryTicketsPage />) },
+      { path: 'categories', element: only(['Agent'], <CategoryTicketsPage />) },
 
       // Admin
       { path: 'admin/dashboard', element: only(['Admin'], <DashboardPage />) },

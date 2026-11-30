@@ -44,6 +44,13 @@ public class AppException(int status, string code, string message, IDictionary<s
         new(StatusCodes.Status422UnprocessableEntity, "ticket_read_only",
             "Resolved and closed tickets cannot be commented on. Re-open the ticket to continue.");
 
+    // FR-152: the name belongs to a deleted category. categoryId tells the client which one it can
+    // restore with POST /categories/{id}/restore.
+    public static AppException CategoryDeletedExists(string categoryId) =>
+        new(StatusCodes.Status409Conflict, "category_deleted_exists",
+            "A deleted category with this name already exists. Do you want to restore it?",
+            new Dictionary<string, object?> { ["categoryId"] = categoryId });
+
     public static AppException CategoryDeleted() =>
         new(StatusCodes.Status422UnprocessableEntity, "category_deleted", "This category is no longer available.");
 
@@ -54,6 +61,11 @@ public class AppException(int status, string code, string message, IDictionary<s
     public static AppException AgentIsDefault() =>
         new(StatusCodes.Status422UnprocessableEntity, "agent_is_default",
             "This agent is a category's default agent; choose another default agent first.");
+
+    // FR-148: a category can only be deleted once its agents (other than its default agent) have moved.
+    public static AppException CategoryHasAgents() =>
+        new(StatusCodes.Status422UnprocessableEntity, "category_has_agents",
+            "Move this category’s agents to another category first.");
 
     public static AppException InvalidCredentials() =>
         new(StatusCodes.Status401Unauthorized, "invalid_credentials", "Email or password is incorrect.");

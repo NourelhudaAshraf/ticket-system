@@ -51,6 +51,17 @@ The URL is **not** stored: a signed URL is generated per response for users who 
 | added | `isReopenReason: bool` | `true` only for the comment saved by a re-open; default `false` |
 | changed | `body` | now **0**–5,000 chars when at least one image is attached; 1–5,000 otherwise (FR-115). A re-open reason is 10–2,000 chars, always required |
 
+## Changed collection: `users` (`Models/Entities/User.cs`) — US6
+
+| Change | Field | Rules |
+|--------|-------|-------|
+| removed | `categoryIds: ObjectId[]` | replaced by the single field below |
+| added | `categoryId: ObjectId \| null` | the agent's department (FR-146). Always `null` for customers and admins; `null` for an agent only after their department was deleted (FR-147). Index: `categoryId` (replaces the `categoryIds` index). |
+
+**Startup conversion (FR-151)**: `DatabaseInitializer` finds user documents that still have `categoryIds`, keeps the category the user is the (not deleted) default agent of, otherwise the first id, writes it to `categoryId`, removes `categoryIds`, and logs each conversion. It runs on every start but only touches documents that still have the old field.
+
+**Category rules that follow from it**: a category's agents are the users whose `categoryId` equals its id. An existing category's `defaultAgentId` must be one of its agents; deleting a category is refused while agents other than its default agent belong to it (FR-148), and then sets that default agent's `categoryId` to `null`.
+
 ## New collection: `notifications` (`Models/Entities/Notification.cs`)
 
 One document per recipient per event.

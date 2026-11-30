@@ -88,6 +88,23 @@ Check the inboxes after each step (customer and agent addresses must be real mai
 4. A ticket with no comments shows **no** "Conversation" section; one with comments shows author, role badge, time, images; your own messages look different; the re-open reason is labelled.
 5. The comment box title reads "Add a comment" (customer) and "Reply to customer" (agent/admin).
 
+### S7 — One department per agent (Story 6)
+
+1. Before updating, give an agent two categories. Start the API: the log shows the agent converted, and in Atlas their user document has `categoryId` and no `categoryIds`.
+2. Admin → Users → edit that agent: one **Department** select, required; move them to another category and save. The users list shows the new department.
+3. Admin → Categories → delete a category that still has another agent besides its default agent → refused with "Move this category’s agents to another category first."
+4. Move that other agent away, then delete the category → it succeeds; its default agent shows "No department" and, signed in, sees only tickets assigned to them and an empty department queue.
+5. As an agent, reassign a ticket to an agent in another department → the ticket's category changes to that agent's department.
+
+### S8 — Restore a deleted category (Story 7)
+
+1. Delete "Billing" (move its other agents first).
+2. New category "billing" with any available default agent → the form shows "A deleted category with this name already exists. Do you want to restore it?" with Restore / Cancel; the categories list is unchanged.
+3. Cancel → the panel closes, nothing is saved, the name can be changed.
+   Admin → All tickets → Category filter offers "Billing (deleted)" after the active categories; choosing it lists Billing's old tickets (FR-155). The new-ticket form does **not** offer it.
+4. Back in Categories, create "billing" again → Restore → "Category “Billing” restored."; it is back in the list (old name), with the chosen default agent, who now works in it; its old tickets show "Billing" and appear in that agent's department page.
+5. Create "Billing" again → "A category with this name already exists." (it is active now).
+
 ### S6 — Regression and gates
 
 - Dashboard shows a Re-opened count; the ticket list status filter offers Re-opened.

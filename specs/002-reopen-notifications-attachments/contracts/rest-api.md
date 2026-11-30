@@ -14,6 +14,7 @@ apply (base path `/api/v1`, cookie auth, `{ code, message, errors? }` errors, pa
 | 422 | `invalid_transition` | also when re-opening a ticket that is not Resolved/Closed (e.g. a second simultaneous re-open) | extended |
 | 422 | `ticket_read_only` | message changes to "Resolved and closed tickets cannot be commented on. Re-open the ticket to continue." | changed |
 | 503 | `upload_failed` | image storage was unavailable; nothing was saved, try again | new |
+| 422 | `category_has_agents` | deleting a category that still has agents other than its default agent (US6) | new |
 
 ## Shared shapes
 
@@ -97,6 +98,56 @@ be set here (use `/reopen`) → `422 invalid_transition`.
 ### `GET /dashboard` (changed values only)
 
 `byStatus` includes `Reopened`.
+
+## One department per agent (US6)
+
+### `POST /tickets/{id}/assign` (changed)
+
+Body is `{ "agentId": "..." }` only. The ticket's category becomes the agent's department. `422 agent_not_eligible` when the user is not an agent, has no department, or their department is deleted.
+
+### `GET /tickets?scope=category` (changed rules)
+
+Lists the agent's own department. A `categoryId` that is not their department is 403; an agent with no department gets an empty page.
+
+### Users (`/admin/users`) (changed)
+
+- `CreateUserRequest` / `UpdateUserRequest`: `categoryIds: string[]` becomes `categoryId: string | null`. Required for agents (`400 validation_failed`, `errors.categoryId: ["Choose a department for this agent."]`); ignored (stored as `null`) for other roles.
+- `UserDto`: `categoryIds` becomes `categoryId: string | null`.
+- A category's default agent cannot change department or role: `422 agent_is_default`.
+
+### `GET /agents?categoryId=` (changed shape)
+
+`AgentDto` = `{ id, name, categoryId: string | null, categoryName: string | null, isDefaultAgent: boolean }`. With `categoryId`, only that department's agents.
+
+### Categories (changed rules)
+
+- `POST /categories`: the default agent must have no department, or not be the default agent of their current one (`422 agent_is_default`); they move into the new category.
+- `PUT /categories/{id}`: the default agent must already be in this category (`422 agent_not_eligible`).
+- `DELETE /categories/{id}`: `422 category_has_agents` while agents other than the default agent belong to it; on success the default agent is left with no department.
+
+## Restoring a deleted category (US7)
+
+### `POST /categories` (new error)
+
+`409 category_deleted_exists` when the name (ignoring case and surrounding spaces) belongs to a **deleted** category. Nothing is saved. The body carries the id to restore:
+
+```json
+{ "code": "category_deleted_exists",
+  "message": "A deleted category with this name already exists. Do you want to restore it?",
+  "categoryId": "665f…" }
+```
+
+A name used by a category that is not deleted still answers `409 name_taken`.
+
+### `POST /categories/{id}/restore` (new, admin)
+
+Body: `{ "defaultAgentId": "..." }` (required). Brings the deleted category back with its old id and name and its tickets; the default agent must meet the create rule (no department, or not the default agent of their current one) and moves into it.
+
+→ `200` `CategoryDto`. Errors: `400 validation_failed` (missing agent), `404 not_found` (no such category, or it is not deleted), `422 agent_not_eligible` (not an agent), `422 agent_is_default` (they lead another category).
+
+### `GET /categories?includeDeleted=true` (new parameter, FR-155)
+
+Admins only (`403 forbidden` for anyone else). Returns deleted categories as well, sorted by name. Every `CategoryDto` now has `isDeleted: boolean` (always `false` without the parameter). Without the parameter the list is unchanged: active categories only.
 
 ## Notification endpoints (new)
 

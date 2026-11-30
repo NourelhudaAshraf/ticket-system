@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { addComment } from '../../../api/tickets.js'
 import { useAuth } from '../../../auth/useAuth.js'
 import Button from '../../../components/ui/Button.jsx'
@@ -37,8 +37,11 @@ export default function CommentForm({ ticketId, onAdded }) {
     reset,
     setError,
     clearErrors,
+    control,
     formState: { errors, isSubmitting },
   } = useForm({ mode: 'onTouched', defaultValues: { body: '' } })
+  // For the character counter (also drops back to 0 after reset()).
+  const body = useWatch({ control, name: 'body' })
 
   async function onSubmit({ body }) {
     setImagesError(null)
@@ -65,6 +68,7 @@ export default function CommentForm({ ticketId, onAdded }) {
         label={copy.title}
         rows={4}
         maxLength={5000}
+        count={body?.length ?? 0}
         placeholder={copy.placeholder}
         error={errors.body?.message}
         // The rule changes with the images: an empty message is fine when images are chosen.

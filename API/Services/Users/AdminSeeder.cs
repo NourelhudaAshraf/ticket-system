@@ -51,7 +51,7 @@ public class AdminSeeder(
             name = "Administrator";
         }
 
-        var admin = NewUser(name.Trim(), email, UserRole.Admin, password, []);
+        var admin = NewUser(name.Trim(), email, UserRole.Admin, password, null);
         await db.Users.InsertOneAsync(admin, cancellationToken: cancellationToken);
         logger.LogInformation("Created the initial admin {UserId}", admin.Id);
     }
@@ -60,9 +60,11 @@ public class AdminSeeder(
     private static readonly string[] DevCategoryNames =
         ["Technical Support", "Help Desk", "Billing", "Account & Access", "Hardware & Network"];
 
-    // One agent (Seed:DevAgentName, e.g. Basma) who belongs to every sample category and is its
-    // default agent. Each category needs a default agent, so the agent is created first with the
-    // categories' ids generated up front.
+    // Sample categories for development, each with its own agent as default agent, because an agent
+    // belongs to exactly one category (FR-146). The first category gets the configured agent
+    // (Seed:DevAgentName, e.g. Basma); the others get agents whose email is the same address with a
+    // "+tag" (basma+billing@gmail.com), which most providers deliver to the same inbox.
+    // Only runs on an empty categories collection.
     private async Task SeedDevCategoriesAsync(CancellationToken cancellationToken)
     {
         if (await db.Categories.Find(FilterDefinition<Category>.Empty).AnyAsync(cancellationToken))
@@ -80,32 +82,49 @@ public class AdminSeeder(
             return;
         }
 
-        var categoryIds = DevCategoryNames.Select(_ => ObjectId.GenerateNewId().ToString()).ToList();
-
-        var agentId = await EnsureAgentAsync(name.Trim(), email, password, categoryIds, cancellationToken);
-        if (agentId is null)
+        var categories = new List<Category>();
+        for (var i = 0; i < DevCategoryNames.Length; i++)
         {
-            return;
+            var categoryName = DevCategoryNames[i];
+            var categoryId = ObjectId.GenerateNewId().ToString();
+            var (agentName, agentEmail) = i == 0
+                ? (name.Trim(), email)
+                : ($"{name.Trim()} ({categoryName})", PlusAddress(email, categoryName));
+
+            var agentId = await EnsureAgentAsync(agentName, agentEmail, password, categoryId, cancellationToken);
+            if (agentId is null)
+            {
+                return;
+            }
+
+            categories.Add(NewCategory(categoryId, categoryName, agentId));
         }
 
-        await db.Categories.InsertManyAsync(
-            DevCategoryNames.Select((categoryName, i) => NewCategory(categoryIds[i], categoryName, agentId)),
-            cancellationToken: cancellationToken);
-        logger.LogInformation("Created sample agent {UserId} and {CategoryCount} sample categories",
-            agentId, DevCategoryNames.Length);
+        await db.Categories.InsertManyAsync(categories, cancellationToken: cancellationToken);
+        logger.LogInformation("Created {CategoryCount} sample categories, each with its own sample agent",
+            categories.Count);
     }
 
-    // Creates the agent, or reuses an existing agent with that email (e.g. if the categories were
-    // deleted by hand but the user was not). Returns null if the email belongs to a non-agent.
+    // "basma@gmail.com" + "Account & Access" → "basma+accountaccess@gmail.com".
+    private static string PlusAddress(string email, string tag)
+    {
+        var at = email.IndexOf('@');
+        var cleanTag = new string(tag.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+        return at < 0 ? email : $"{email[..at]}+{cleanTag}{email[at..]}";
+    }
+
+    // Creates the agent in this category, or reuses an existing agent with that email (e.g. if the
+    // categories were deleted by hand but the user was not) and moves them into it. Returns null if
+    // the email belongs to a non-agent.
     private async Task<string?> EnsureAgentAsync(string name, string email, string password,
-        List<string> categoryIds, CancellationToken cancellationToken)
+        string categoryId, CancellationToken cancellationToken)
     {
         var normalizedEmail = email.Trim().ToLowerInvariant();
         var existing = await db.Users.Find(u => u.Email == normalizedEmail).FirstOrDefaultAsync(cancellationToken);
 
         if (existing is null)
         {
-            var agent = NewUser(name, email, UserRole.Agent, password, categoryIds);
+            var agent = NewUser(name, email, UserRole.Agent, password, categoryId);
             await db.Users.InsertOneAsync(agent, cancellationToken: cancellationToken);
             return agent.Id;
         }
@@ -119,13 +138,13 @@ public class AdminSeeder(
 
         await db.Users.UpdateOneAsync(
             u => u.Id == existing.Id,
-            Builders<User>.Update.AddToSetEach(u => u.CategoryIds, categoryIds),
+            Builders<User>.Update.Set(u => u.CategoryId, categoryId),
             cancellationToken: cancellationToken);
         return existing.Id;
     }
 
     // Seeded users can sign in straight away: they get a password and count as verified.
-    private User NewUser(string name, string email, UserRole role, string password, List<string> categoryIds)
+    private User NewUser(string name, string email, UserRole role, string password, string? categoryId)
     {
         var now = time.GetUtcNow().UtcDateTime;
         var user = new User
@@ -133,7 +152,7 @@ public class AdminSeeder(
             Name = name,
             Email = email.Trim().ToLowerInvariant(),
             Role = role,
-            CategoryIds = categoryIds,
+            CategoryId = categoryId,
             EmailVerified = true,
             CreatedAt = now,
             UpdatedAt = now,

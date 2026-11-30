@@ -1,10 +1,9 @@
 import { useId } from 'react'
-import FieldError from './FieldError.jsx'
 import { describedBy } from './fieldAria.js'
-import { FieldHint, fieldClasses } from './Input.jsx'
+import { FieldFooter, FieldHint, fieldClasses } from './Input.jsx'
 
-// A labeled multi-line input; same props as Input (label, hint, error, register(...) spread).
-export default function Textarea({ label, hint, error, id, rows = 5, className = '', ...props }) {
+// A labeled multi-line input; same props as Input (label, hint, error, count, register(...) spread).
+export default function Textarea({ label, hint, error, id, count, rows = 5, className = '', ...props }) {
   const generatedId = useId()
   const inputId = id ?? generatedId
   const errorId = `${inputId}-error`
@@ -24,7 +23,7 @@ export default function Textarea({ label, hint, error, id, rows = 5, className =
         className={`py-2 ${fieldClasses}`}
         {...props}
       />
-      <FieldError id={errorId} message={error} />
+      <FieldFooter errorId={errorId} error={error} count={count} max={props.maxLength} />
     </div>
   )
 }

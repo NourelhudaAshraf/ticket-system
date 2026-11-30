@@ -49,10 +49,13 @@ public static class TicketRules
         return user.Role switch
         {
             UserRole.Customer => filter.Eq(t => t.CustomerId, user.UserId),
-            // A ticket reassigned to an agent outside their categories must still reach them.
-            UserRole.Agent => filter.Or(
-                filter.In(t => t.CategoryId, user.CategoryIds),
-                filter.Eq(t => t.AssignedAgentId, user.UserId)),
+            // Their category's tickets plus anything assigned to them (a ticket reassigned to them from
+            // another category must still reach them). Without a category: only their own (FR-147).
+            UserRole.Agent => user.CategoryId is null
+                ? filter.Eq(t => t.AssignedAgentId, user.UserId)
+                : filter.Or(
+                    filter.Eq(t => t.CategoryId, user.CategoryId),
+                    filter.Eq(t => t.AssignedAgentId, user.UserId)),
             UserRole.Admin => filter.Empty,
             _ => throw new ArgumentOutOfRangeException(nameof(user), user.Role, "Unknown role."),
         };
@@ -62,7 +65,8 @@ public static class TicketRules
     public static bool CanView(CurrentUserInfo user, Ticket ticket) => user.Role switch
     {
         UserRole.Customer => ticket.CustomerId == user.UserId,
-        UserRole.Agent => user.CategoryIds.Contains(ticket.CategoryId) || ticket.AssignedAgentId == user.UserId,
+        UserRole.Agent => (user.CategoryId is not null && ticket.CategoryId == user.CategoryId)
+            || ticket.AssignedAgentId == user.UserId,
         UserRole.Admin => true,
         _ => false,
     };

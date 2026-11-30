@@ -8,17 +8,22 @@ namespace API.Data;
 // that already exists with the same definition is left alone, so running this on every start is
 // safe and keeps every environment (your Atlas cluster, production) identical.
 // cancellationToken is passed to allow graceful shutdown if the app is stopped (ctrl+C) while creating indexes.
-public class DatabaseInitializer(MongoDbContext db)
+public class DatabaseInitializer(MongoDbContext db, ILogger<DatabaseInitializer> logger)
 {
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
+        // Agents used to have a list of categories; now they have one (US6). Convert old documents
+        // and drop the old index before the new one is created.
+        await ConvertAgentCategoriesAsync(cancellationToken);
+        await DropIndexIfExistsAsync(db.Users, "categoryIds_1", cancellationToken);
+
         // users: sign-in looks up by email (unique), admin lists filter by role, pickers by category.
         var userKeys = Builders<User>.IndexKeys;
         await db.Users.Indexes.CreateManyAsync(
         [
             new CreateIndexModel<User>(userKeys.Ascending(u => u.Email), new CreateIndexOptions { Unique = true }),
             new CreateIndexModel<User>(userKeys.Ascending(u => u.Role)),
-            new CreateIndexModel<User>(userKeys.Ascending(u => u.CategoryIds)),
+            new CreateIndexModel<User>(userKeys.Ascending(u => u.CategoryId)),
         ], cancellationToken);
 
         // categories: names are unique ignoring case and spaces (deleted ones keep their name).
@@ -75,5 +80,63 @@ public class DatabaseInitializer(MongoDbContext db)
                 .Ascending(n => n.RecipientId)
                 .Ascending(n => n.IsRead)),
         ], cancellationToken);
+    }
+
+    // FR-151: users stored before US6 have a "categoryIds" array. Each keeps one category: the one they
+    // are the (not deleted) default agent of, otherwise the first in the list. Runs on every start but
+    // only finds documents that still have the old field, so after the first run it does nothing.
+    // The User class no longer has that field, so the documents are read raw, as BsonDocuments
+    // (like reading plain objects with the MongoDB Node driver instead of a Mongoose model).
+    private const string OldCategoryField = "categoryIds";
+
+    private async Task ConvertAgentCategoriesAsync(CancellationToken cancellationToken)
+    {
+        var rawUsers = db.Users.Database.GetCollection<BsonDocument>(db.Users.CollectionNamespace.CollectionName);
+        var oldField = Builders<BsonDocument>.Filter.Exists(OldCategoryField);
+
+        var oldUsers = await rawUsers.Find(oldField)
+            .Project(Builders<BsonDocument>.Projection.Include("_id").Include(OldCategoryField))
+            .ToListAsync(cancellationToken);
+
+        foreach (var doc in oldUsers)
+        {
+            var userId = doc["_id"].AsObjectId.ToString();
+            var categoryIds = doc[OldCategoryField].IsBsonArray
+                ? doc[OldCategoryField].AsBsonArray.Select(v => v.ToString()!).ToList()
+                : [];
+
+            // The category this user is default agent of wins; deleted ones don't count.
+            var defaultOf = categoryIds.Count == 0
+                ? null
+                : await db.Categories
+                    .Find(c => c.DefaultAgentId == userId && !c.IsDeleted && categoryIds.Contains(c.Id))
+                    .Project(c => c.Id)
+                    .FirstOrDefaultAsync(cancellationToken);
+            var kept = defaultOf ?? categoryIds.FirstOrDefault();
+
+            var update = Builders<BsonDocument>.Update.Unset(OldCategoryField);
+            update = kept is null
+                ? update.Set("categoryId", BsonNull.Value)
+                : update.Set("categoryId", ObjectId.Parse(kept));
+            await rawUsers.UpdateOneAsync(Builders<BsonDocument>.Filter.Eq("_id", doc["_id"]), update,
+                cancellationToken: cancellationToken);
+
+            logger.LogInformation("Converted user {UserId}: {Count} categories → kept {CategoryId}",
+                userId, categoryIds.Count, kept ?? "none");
+        }
+    }
+
+    // MongoDB throws when dropping an index that isn't there; on a fresh database that is normal.
+    private static async Task DropIndexIfExistsAsync<T>(IMongoCollection<T> collection, string name,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await collection.Indexes.DropOneAsync(name, cancellationToken);
+        }
+        catch (MongoCommandException ex) when (ex.CodeName == "IndexNotFound")
+        {
+            // Already gone.
+        }
     }
 }

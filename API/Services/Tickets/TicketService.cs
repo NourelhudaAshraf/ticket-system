@@ -259,18 +259,17 @@ public class TicketService(
             throw AppException.Forbidden();
         }
 
-        var categoryExists = ObjectId.TryParse(request.CategoryId, out _)
-            && await db.Categories.Find(c => c.Id == request.CategoryId && !c.IsDeleted).AnyAsync(cancellationToken);
-        if (!categoryExists)
-        {
-            throw AppException.CategoryDeleted();
-        }
-
-        var agentEligible = ObjectId.TryParse(request.AgentId, out _)
-            && await db.Users
-                .Find(u => u.Id == request.AgentId && u.Role == UserRole.Agent && u.CategoryIds.Contains(request.CategoryId))
-                .AnyAsync(cancellationToken);
-        if (!agentEligible)
+        // The new agent's category decides the ticket's category (FR-150). An agent with no
+        // category, or whose category was deleted, cannot take tickets.
+        var agentCategoryId = ObjectId.TryParse(request.AgentId, out _)
+            ? await db.Users
+                .Find(u => u.Id == request.AgentId && u.Role == UserRole.Agent && u.CategoryId != null)
+                .Project(u => u.CategoryId)
+                .FirstOrDefaultAsync(cancellationToken)
+            : null;
+        var categoryActive = agentCategoryId is not null
+            && await db.Categories.Find(c => c.Id == agentCategoryId && !c.IsDeleted).AnyAsync(cancellationToken);
+        if (!categoryActive)
         {
             throw AppException.AgentNotEligible();
         }
@@ -279,11 +278,11 @@ public class TicketService(
             ticket.Id,
             Builders<Ticket>.Update
                 .Set(t => t.AssignedAgentId, request.AgentId)
-                .Set(t => t.CategoryId, request.CategoryId),
+                .Set(t => t.CategoryId, agentCategoryId),
             cancellationToken);
 
         logger.LogInformation("Ticket {TicketId} reassigned to {AgentId} in category {CategoryId} by {UserId}",
-            ticket.Id, request.AgentId, request.CategoryId, user.UserId);
+            ticket.Id, request.AgentId, agentCategoryId, user.UserId);
 
         // Moving the ticket to another category but keeping the same agent is not a new assignment,
         // so nobody needs to be told.
@@ -533,19 +532,20 @@ public class TicketService(
         };
     }
 
-    // One category if given (it must be one of the agent's), otherwise all of the agent's categories.
+    // The agent's own category. Asking for another category is 403; an agent with no category
+    // (theirs was deleted) gets an empty list rather than an error.
     private static FilterDefinition<Ticket> AgentCategoryFilter(CurrentUserInfo user, string? categoryId)
     {
         var f = Builders<Ticket>.Filter;
 
-        if (string.IsNullOrEmpty(categoryId))
+        if (!string.IsNullOrEmpty(categoryId) && categoryId != user.CategoryId)
         {
-            return f.In(t => t.CategoryId, user.CategoryIds);
+            throw AppException.Forbidden();
         }
 
-        return user.CategoryIds.Contains(categoryId)
-            ? f.Eq(t => t.CategoryId, categoryId)
-            : throw AppException.Forbidden();
+        return user.CategoryId is null
+            ? f.Where(_ => false)
+            : f.Eq(t => t.CategoryId, user.CategoryId);
     }
 
     private static string DefaultScope(UserRole role) => role switch

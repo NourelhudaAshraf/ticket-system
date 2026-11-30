@@ -439,7 +439,7 @@ but are exempt from the rule.
 
 ### Documents
 
-- [ ] T105 [US6] Update the 002 documents. **Why:** the code must follow written rules.
+- [X] T105 [US6] Update the 002 documents. **Why:** the code must follow written rules.
   - `spec.md`: add **User Story 6 – One department per agent** and FR-146–FR-151:
     - FR-146: every agent belongs to exactly one category (department); customers and admins to none.
     - FR-147: an agent with no department (only possible after their department was deleted) sees only tickets assigned to them, until an admin gives them one.
@@ -464,8 +464,8 @@ but are exempt from the rule.
 
 ### Back end
 
-- [ ] T106 [US6] In `API/Models/Entities/User.cs`, replace `List<string> CategoryIds` with `[BsonRepresentation(BsonType.ObjectId)] public string? CategoryId { get; set; }`, commented "The agent's department; null for customers and admins, and for an agent whose department was deleted". **Why:** one department per agent is clearer as one field than as a list limited to one (FR-146).
-- [ ] T107 [US6] In `API/Data/DatabaseInitializer.cs`:
+- [X] T106 [US6] In `API/Models/Entities/User.cs`, replace `List<string> CategoryIds` with `[BsonRepresentation(BsonType.ObjectId)] public string? CategoryId { get; set; }`, commented "The agent's department; null for customers and admins, and for an agent whose department was deleted". **Why:** one department per agent is clearer as one field than as a list limited to one (FR-146).
+- [X] T107 [US6] In `API/Data/DatabaseInitializer.cs`:
   - Replace the `CategoryIds` user index with one on `CategoryId`. Drop the old `categoryIds_1` index first, ignoring "index not found".
   - Add a one-time conversion that runs before the indexes are created:
     1. read raw `BsonDocument`s from the users collection that still have a `categoryIds` field;
@@ -474,33 +474,34 @@ but are exempt from the rule.
     4. log each converted user id with the kept category.
 
   **Why:** existing agents keep working after the change (FR-151). Raw documents are needed because the `User` class no longer has the old field.
-- [ ] T108 [US6] In `API/Services/Common/CurrentUserInfo.cs`, change `IReadOnlyList<string> CategoryIds` to `string? CategoryId`.
+- [X] T108 [US6] In `API/Services/Common/CurrentUserInfo.cs`, change `IReadOnlyList<string> CategoryIds` to `string? CategoryId`.
   - `API/Controllers/Infrastructure/ClaimsPrincipalExtensions.cs`: read it with `FindFirst(CategoryClaimType)?.Value`.
   - `API/Controllers/AuthController.cs`: add the claim only when `user.CategoryId` is not null.
 
   **Why:** the cookie carries the department like before, now as one value. An old cookie with several category claims still works: only the first one is read until the next sign-in.
-- [ ] T109 [US6] In `API/Helpers/Tickets/TicketRules.cs`, an agent's `VisibilityFilter` becomes "assigned to them OR (`CategoryId` set AND ticket in that category)". `CanView` follows the same rule. **Why:** agents see their department's tickets plus anything assigned to them; an agent with no department sees only their own (FR-147).
-- [ ] T110 [US6] Change `API/DTOs/Tickets/AssignTicketRequest.cs` to `{ [Required] string AgentId }`. **Why:** the category now follows from the chosen agent (FR-150).
-- [ ] T111 [US6] In `API/Services/Tickets/TicketService.cs`:
+- [X] T109 [US6] In `API/Helpers/Tickets/TicketRules.cs`, an agent's `VisibilityFilter` becomes "assigned to them OR (`CategoryId` set AND ticket in that category)". `CanView` follows the same rule. **Why:** agents see their department's tickets plus anything assigned to them; an agent with no department sees only their own (FR-147).
+- [X] T110 [US6] Change `API/DTOs/Tickets/AssignTicketRequest.cs` to `{ [Required] string AgentId }`. **Why:** the category now follows from the chosen agent (FR-150).
+- [X] T111 [US6] In `API/Services/Tickets/TicketService.cs`:
   - **`AssignAsync`**: load the target user. If they are not an Agent, have no `CategoryId`, or their category is deleted, throw `AgentNotEligible`. Otherwise set `AssignedAgentId` and `CategoryId` to the agent's department.
   - **`AgentCategoryFilter`** (scope `category`): the agent's own department. A `categoryId` query that is not their department is 403. An agent with no department gets an empty result.
 
   **Why:** FR-150 and the department queue.
-- [ ] T112 [US6] Users DTOs:
+- [X] T112 [US6] Users DTOs:
   - `AdminUserRequests.cs`: `CreateUserRequest`/`UpdateUserRequest` take `string? CategoryId`.
   - `UserDto`: carries `string? CategoryId`.
   - `AgentDto`: becomes `record AgentDto(string Id, string Name, string? CategoryId, string? CategoryName, bool IsDefaultAgent)`.
 
   **Why:** the contract shapes from T105. `IsDefaultAgent` lets the category form know who may move.
-- [ ] T113 [US6] In `API/Services/Users/UserService.cs`:
+- [X] T113 [US6] In `API/Services/Users/UserService.cs`:
   - Replace `CheckCategoriesAsync` with `CheckCategoryAsync(role, categoryId)`: an Agent needs an existing, not-deleted category ("Choose a department for this agent."); other roles always get `null`.
   - In `UpdateAsync`, a category's default agent may not change role or department ("Choose another default agent for {category} first.", the existing `AgentIsDefault`).
   - `ListAgentsAsync(categoryId)` filters with `Eq`, and fills `CategoryName` and `IsDefaultAgent` with one categories query.
   - `ListAsync` maps the single id.
 
   **Why:** FR-146 and the existing default-agent rule, for one department.
-- [ ] T114 [P] [US6] Add `CategoryHasAgents()` to `API/Services/Common/AppException.cs`: 422 `category_has_agents`, "Move this category’s agents to another category first." **Why:** the documented error for FR-148.
-- [ ] T115 [US6] In `API/Services/Categories/CategoryService.cs`:
+  - *Note (US6):* the department is required only once at least one category exists; before that an agent can be invited without one (bootstrap: a category needs an existing default agent). Also in FR-146.
+- [X] T114 [P] [US6] Add `CategoryHasAgents()` to `API/Services/Common/AppException.cs`: 422 `category_has_agents`, "Move this category’s agents to another category first." **Why:** the documented error for FR-148.
+- [X] T115 [US6] In `API/Services/Categories/CategoryService.cs`:
   - **`CreateAsync`**: the default agent must be an Agent who has no department, or who is not the default agent of their current one (otherwise `AgentIsDefault`). After the insert, move them with `Set(u => u.CategoryId, category.Id)`.
   - **`UpdateAsync`**: the default agent must already have `CategoryId == category.Id` (otherwise `AgentNotEligible`), so nobody moves here.
   - **`DeleteAsync`**: if any agent other than the default agent has `CategoryId == id`, throw `CategoryHasAgents`. Otherwise soft delete as today and set the default agent's `CategoryId` to null.
@@ -508,28 +509,28 @@ but are exempt from the rule.
   - Replace `AddAgentToCategoryAsync` with `MoveAgentToCategoryAsync`.
 
   Update the class comments. **Why:** FR-148 and FR-149.
-- [ ] T116 [US6] In `API/Services/Users/AdminSeeder.cs`, give each sample agent one category. An existing sample agent gets `CategoryId` only if theirs is null. **Why:** the seeder must create valid data under FR-146.
-- [ ] T117 [US6] Run `dotnet build` and fix every remaining `CategoryIds` use the compiler reports.
+- [X] T116 [US6] In `API/Services/Users/AdminSeeder.cs`, give each sample agent one category. An existing sample agent gets `CategoryId` only if theirs is null. **Why:** the seeder must create valid data under FR-146.
+- [X] T117 [US6] Run `dotnet build` and fix every remaining `CategoryIds` use the compiler reports.
 
 ### Front end
 
-- [ ] T118 [US6] In `client/src/api/users.js` and `client/src/features/admin/components/UserFormModal.jsx`:
+- [X] T118 [US6] In `client/src/api/users.js` and `client/src/features/admin/components/UserFormModal.jsx`:
   - a single **Department** select, shown and required only for agents ("Choose a department for this agent.");
   - send `categoryId`.
 
   In `AdminUsersPage.jsx`, show the department name, or a "No department" badge for an agent without one.
-- [ ] T119 [US6] In `client/src/features/admin/components/CategoryFormModal.jsx`, the default-agent picker depends on the mode:
+- [X] T119 [US6] In `client/src/features/admin/components/CategoryFormModal.jsx`, the default-agent picker depends on the mode:
   - **Edit**: `listAgents(category.id)`, only this department's agents.
   - **Create**: `listAgents()` filtered to agents with no department or `!isDefaultAgent`. Label agents who will move: "Ann (moves from Billing)".
-- [ ] T120 [US6] In `client/src/features/admin/AdminCategoriesPage.jsx`, show the `category_has_agents` message in the delete confirmation instead of a generic error toast.
-- [ ] T121 [US6] In `client/src/features/agent/CategoryTicketsPage.jsx`:
+- [X] T120 [US6] In `client/src/features/admin/AdminCategoriesPage.jsx`, show the `category_has_agents` message in the delete confirmation instead of a generic error toast.
+- [X] T121 [US6] In `client/src/features/agent/CategoryTicketsPage.jsx`:
   - remove the category switcher; the page shows the agent's own department, titled with its name;
   - an agent with no department sees the empty state "You are not in a department yet. Ask an admin to add you to one."
-- [ ] T122 [US6] In `client/src/features/tickets/components/ReassignDialog.jsx` and `client/src/api/tickets.js`:
+- [X] T122 [US6] In `client/src/features/tickets/components/ReassignDialog.jsx` and `client/src/api/tickets.js`:
   - choose only an agent, shown as "Name — Department" and grouped by department;
   - leave out agents with no department;
   - `assignTicket(ticketId, { agentId })`.
-- [ ] T123 [US6] Run `npm run lint` and `npm run build` in `client/`.
+- [X] T123 [US6] Run `npm run lint` and `npm run build` in `client/`.
 
 **Checkpoint**: quickstart S7 passes. In Atlas, no user document has a `categoryIds` field left.
 
@@ -541,37 +542,80 @@ but are exempt from the rule.
 
 **Independent Test**: quickstart S8.
 
-**Decision (2026-11-30)**: no new endpoint. Restore re-sends the same `POST /categories` with `restoreDeleted: true`.
+**Decision (2026-11-30)**: a separate endpoint, `POST /categories/{id}/restore { defaultAgentId }`, because a restore does not create anything, it only sets `IsDeleted` back to false. The default agent is the one the admin already chose in the create form, so a category always has a valid default agent and is never in a half-restored state. The old name is kept; the admin can rename it afterwards with the normal edit.
 
-- [ ] T124 [US7] Update the 002 documents. **Why:** the code must follow written rules.
-  - `spec.md`: add **User Story 7** and FR-152–FR-153:
-    - FR-152: creating a category whose name (ignoring case and surrounding spaces) belongs to a deleted category answers `409 category_deleted_exists`. Sending the same request with `restoreDeleted: true` restores that category (same id, its old tickets included) with the new name spelling and default agent.
-    - FR-153: a name used by a category that is not deleted still answers `409 name_taken`.
-  - `contracts/rest-api.md`: document `restoreDeleted` and `category_deleted_exists`.
-  - `quickstart.md`: add **S8**: delete "Billing" → create "billing" → see the question → Cancel saves nothing → Restore brings back the old tickets under it.
-- [ ] T125 [P] [US7] In `API/DTOs/Categories/CategoryRequests.cs`, add `bool RestoreDeleted = false` to `CategoryRequest`, with the comment "Create only: true = bring back the deleted category with this name". Update ignores it. **Why:** one request shape for both calls of the restore flow.
-- [ ] T126 [P] [US7] Add `CategoryDeletedExists()` to `API/Services/Common/AppException.cs`: 409 `category_deleted_exists`, "A deleted category with this name already exists. Do you want to restore it?" **Why:** a code the form can switch on, separate from `name_taken`.
-- [ ] T127 [US7] In `API/Services/Categories/CategoryService.cs`, `CreateAsync`:
-  1. Check the default agent with the create rule from T115.
-  2. `EnsureNameFreeAsync` now only looks at categories that are not deleted (`name_taken`).
-  3. Find a deleted category with the same `NameNormalized`:
-     - none → insert as today;
-     - found, `RestoreDeleted` false → throw `CategoryDeletedExists`;
-     - found, `RestoreDeleted` true → `$set` `IsDeleted = false`, `Name` (as typed now), `DefaultAgentId` and `UpdatedAt`; move the default agent into it; log "Category {CategoryId} restored"; return it.
+```text
+POST /categories { name: "billing", defaultAgentId: "a1" }  → 409 category_deleted_exists { categoryId: "c9" }
+"A deleted category called Billing exists. Restore it?"      → [Restore] [Cancel]
+POST /categories/c9/restore { defaultAgentId: "a1" }         → 200 CategoryDto (Billing, old tickets included)
+```
 
-  The unique index is unchanged: a restore reuses the same document, so names stay unique. **Why:** FR-152 and FR-153.
-- [ ] T128 [US7] In `client/src/api/categories.js`, pass `restoreDeleted` through.
-  In `client/src/features/admin/components/CategoryFormModal.jsx`:
-  - on `category_deleted_exists`, keep the modal open and show a confirm panel with the server's message and **Restore** / **Cancel**;
-  - **Restore** re-sends the same values with `restoreDeleted: true`, toasts "Category restored." and closes;
-  - **Cancel** hides the panel so the admin can change the name.
-- [ ] T129 [US7] Run `dotnet build` in `API/`, and `npm run lint` and `npm run build` in `client/`.
+- [X] T124 [US7] Update the 002 documents. **Why:** the code must follow written rules.
+  - `spec.md`: add **User Story 7** and FR-152–FR-154:
+    - FR-152: creating a category whose name (ignoring case and surrounding spaces) belongs to a deleted category answers `409 category_deleted_exists` with that category's `categoryId`. Nothing is saved.
+    - FR-153: `POST /categories/{id}/restore` with a `defaultAgentId` brings a deleted category back: same id and name, its old tickets included, with that default agent (who must meet the create rule of FR-149, and moves into it). A category that does not exist or is not deleted answers 404.
+    - FR-154: a name used by a category that is not deleted still answers `409 name_taken`. Renaming a category to a deleted category's name also answers `409 name_taken`, because restoring is only offered when creating.
+  - `contracts/rest-api.md`: document `category_deleted_exists` (with `categoryId`) and the restore endpoint (request, 200 `CategoryDto`, errors 400, 404, 422 `agent_not_eligible` / `agent_is_default`).
+  - `quickstart.md`: add **S8**:
+    1. delete "Billing";
+    2. create "billing" → the question appears;
+    3. Cancel → nothing is saved;
+    4. Restore → "Billing" is back with the chosen default agent and its old tickets.
+- [X] T125 [P] [US7] In `API/DTOs/Categories/CategoryRequests.cs`, add `public record RestoreCategoryRequest([Required] string DefaultAgentId);`, commented "Body of POST /categories/{id}/restore; the name is kept". **Why:** the restore only needs the agent.
+- [X] T126 [P] [US7] Add `CategoryDeletedExists(string categoryId)` to `API/Services/Common/AppException.cs`: 409 `category_deleted_exists`, "A deleted category with this name already exists. Do you want to restore it?", with `categoryId` as an extra field. **Why:** a code the form can switch on, separate from `name_taken`, and the id it needs for the restore call.
+- [X] T127 [US7] In `API/Services/Categories/CategoryService.cs`:
+  - **`CreateAsync`**: after the default-agent check, look up a category with the same `NameNormalized`:
+    - not deleted → `name_taken` (as today);
+    - deleted → throw `CategoryDeletedExists(category.Id)`;
+    - none → insert as today.
+  - **`UpdateAsync`** (rename): keep checking every category, deleted ones included (`name_taken`).
+  - **New `RestoreAsync(string id, RestoreCategoryRequest request, CancellationToken)`**:
+    1. find the category by id with `IsDeleted == true`, otherwise `NotFound`;
+    2. check the default agent with the same create rule as T115 (reuse that helper);
+    3. `$set` `IsDeleted = false`, `DefaultAgentId` and `UpdatedAt`;
+    4. move the agent into it (`MoveAgentToCategoryAsync`);
+    5. log "Category {CategoryId} restored", then return `GetAsync(id)`.
+
+  The unique index is unchanged: a restore reuses the same document, so names stay unique. **Why:** FR-152–FR-154.
+- [X] T128 [US7] In `API/Controllers/CategoriesController.cs`, add `[HttpPost("{id}/restore")] Restore(string id, RestoreCategoryRequest request)` → 200 with the `CategoryDto`. Use the same admin-only policy as the other write actions. **Why:** the endpoint from the decision above.
+- [X] T129 [US7] Front end:
+  - In `client/src/api/categories.js`, add `restoreCategory(id, { defaultAgentId })`.
+  - In `client/src/features/admin/components/CategoryFormModal.jsx`, on `category_deleted_exists` (create mode only), keep the modal open and show a confirm panel with the server's message and **Restore** / **Cancel**.
+  - **Restore** calls `restoreCategory(error.categoryId, { defaultAgentId })` with the agent chosen in the form. It then toasts "Category “{name}” restored." and closes through `onSaved`, so the list reloads.
+  - **Cancel** hides the panel so the admin can change the name. Errors from the restore (e.g. `agent_is_default`) show under the default-agent field or in `FormErrorSummary`.
+- [X] T130 [US7] Run `dotnet build` in `API/`, and `npm run lint` and `npm run build` in `client/`.
 
 **Checkpoint**: quickstart S8 passes.
 
 ---
 
 ## Phase 10: Polish & Cross-Cutting Concerns
+
+### Follow-up: find tickets left in deleted categories (added 2026-11-30)
+
+A deleted category's tickets stay visible to their customer, their assigned agent and admins, but the admin's Category filter only offers active categories, so an admin cannot list the tickets still sitting in a deleted one (for example to reassign them). The filter also offers deleted categories, marked "(deleted)".
+
+- [X] T131 [P] Update the documents. **Why:** the code must follow written rules.
+  - `spec.md`: add **FR-155**: "The admin's ticket list MUST let the admin filter by a deleted category too, labelled '(deleted)', so tickets left in it can be found and reassigned."
+  - `contracts/rest-api.md`: `GET /categories?includeDeleted=true` (admins only; others get 403) returns deleted categories as well, sorted by name, each `CategoryDto` with a new `isDeleted` flag. Without the parameter, nothing changes.
+  - `quickstart.md`: add a step to **S8**: after deleting "Billing" and before restoring it, Admin → All tickets → Category "Billing (deleted)" lists its old tickets.
+- [X] T132 Back end:
+  - In `API/DTOs/Categories/CategoryDto.cs`, add `bool IsDeleted` as the last field. Update the comment, which currently says deleted categories are never returned.
+  - In `API/Services/Categories/CategoryService.cs`, `ListAsync(user, includeDeleted, ct)`:
+    - with `includeDeleted`, only an Admin may ask (otherwise `Forbidden`);
+    - the filter is then `Empty` instead of `!c.IsDeleted`;
+    - `ToDtosAsync` and the customer projection fill `IsDeleted`.
+  - In `API/Controllers/CategoriesController.cs`, `List` takes `[FromQuery] bool includeDeleted = false`.
+
+  **Why:** FR-155. The default list stays exactly as it is, so the new-ticket form, the pickers and the agent's page never show deleted categories.
+- [X] T133 Front end:
+  - In `client/src/api/categories.js`, `listCategories({ includeDeleted } = {})` passes the query parameter.
+  - In `client/src/features/admin/AdminTicketsPage.jsx`, load `listCategories({ includeDeleted: true })` and pass the categories to `TicketList` with deleted ones labelled `"{name} (deleted)"` and listed after the active ones.
+  - No other caller changes.
+
+  Then run `dotnet build`, `npm run lint` and `npm run build`.
+
+### Final checks
 
 - [ ] T101 [P] Add a note under the title of `specs/001-support-ticket-system/spec.md`: "FR-008, FR-015, FR-018, FR-021–FR-023 and FR-028 are changed by `specs/002-reopen-notifications-attachments/spec.md`." Purpose: readers of 001 find the newer rules.
 - [ ] T102 Run `dotnet build` in `API/`: no errors, no new warnings (constitution merge gate).
@@ -602,9 +646,11 @@ Enums/entities → DTOs → helpers → services → controllers → `Program.cs
 - `API/Services/Tickets/TicketService.cs`: T008, T021, T051, T071
 - `API/Services/Tickets/TicketEventPublisher.cs`: T006, T036, T075
 - `API/Program.cs`: T007, T054, T076
-- `API/Services/Categories/CategoryService.cs`: T115, T127
+- `API/Services/Categories/CategoryService.cs`: T115, T127, T132
 - `API/Services/Common/AppException.cs`: T020, T048, T114, T126
-- `client/src/features/admin/components/CategoryFormModal.jsx`: T095, T119, T128
+- `client/src/features/admin/components/CategoryFormModal.jsx`: T095, T119, T129
+- `API/Controllers/CategoriesController.cs`: T128, T132
+- `client/src/api/categories.js`: T129, T133
 - `API/Controllers/TicketsController.cs`: T022, T052
 - `API/Helpers/Tickets/TicketMapper.cs`: T019, T050
 - `client/src/features/tickets/TicketDetailPage.jsx`: T030, T062, T087, T100

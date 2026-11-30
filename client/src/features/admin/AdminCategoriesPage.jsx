@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { deleteCategory, listCategories } from '../../api/categories.js'
 import Button from '../../components/ui/Button.jsx'
 import EmptyState from '../../components/ui/EmptyState.jsx'
+import FormErrorSummary from '../../components/ui/FormErrorSummary.jsx'
 import Modal from '../../components/ui/Modal.jsx'
 import Skeleton from '../../components/ui/Skeleton.jsx'
 import Table from '../../components/ui/Table.jsx'
@@ -16,6 +17,13 @@ export default function AdminCategoriesPage() {
   const [dialog, setDialog] = useState(null) // null | { category: null (new) | category (edit) }
   const [deleting, setDeleting] = useState(null) // the category waiting for delete confirmation
   const [busy, setBusy] = useState(false)
+  // Why the delete was refused (e.g. category_has_agents), shown inside the confirmation dialog.
+  const [deleteError, setDeleteError] = useState(null)
+
+  function closeDelete() {
+    setDeleting(null)
+    setDeleteError(null)
+  }
 
   useEffect(() => {
     if (categories.error) toast.error(categories.error.message)
@@ -23,13 +31,16 @@ export default function AdminCategoriesPage() {
 
   async function confirmDelete() {
     setBusy(true)
+    setDeleteError(null)
     try {
       await deleteCategory(deleting.id)
       toast.success(`Category “${deleting.name}” deleted.`)
-      setDeleting(null)
+      closeDelete()
       categories.reload()
     } catch (error) {
-      toast.error(error.message)
+      // Still has agents (FR-148): keep the dialog open and say what to do instead of a toast.
+      if (error.code === 'category_has_agents') setDeleteError(error.message)
+      else toast.error(error.message)
     } finally {
       setBusy(false)
     }
@@ -86,22 +97,23 @@ export default function AdminCategoriesPage() {
 
       <Modal
         open={deleting !== null}
-        onClose={() => setDeleting(null)}
+        onClose={closeDelete}
         title="Delete category?"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setDeleting(null)}>
+            <Button variant="secondary" onClick={closeDelete}>
               Cancel
             </Button>
-            <Button variant="danger" loading={busy} onClick={confirmDelete}>
+            <Button variant="danger" loading={busy} disabled={deleteError !== null} onClick={confirmDelete}>
               Delete
             </Button>
           </>
         }
       >
-        <p className="text-sm text-slate-700">
+        <FormErrorSummary messages={deleteError ? [`${deleteError} Open the Users page and give them another category.`] : []} />
+        <p className="mt-3 text-sm text-slate-700">
           <strong>{deleting?.name}</strong> will no longer be offered for new tickets or shown in any list. Existing tickets keep this category
-          name.
+          name. Its default agent{deleting?.defaultAgentName ? ` (${deleting.defaultAgentName})` : ''} will have no category until you give them one.
         </p>
       </Modal>
     </div>

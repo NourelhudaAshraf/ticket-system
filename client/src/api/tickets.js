@@ -40,6 +40,6 @@ export const changeStatus = (ticketId, status) =>
 export const updatePriority = (ticketId, priority) =>
   client.patch(`/tickets/${ticketId}`, { priority }).then((r) => r.data)
 
-// Moves the ticket to another agent and one of that agent's categories.
-export const assignTicket = (ticketId, { agentId, categoryId }) =>
-  client.post(`/tickets/${ticketId}/assign`, { agentId, categoryId }).then((r) => r.data)
+// Moves the ticket to another agent; its category becomes that agent's category.
+export const assignTicket = (ticketId, { agentId }) =>
+  client.post(`/tickets/${ticketId}/assign`, { agentId }).then((r) => r.data)
