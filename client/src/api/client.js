@@ -45,6 +45,7 @@ client.interceptors.response.use(
         (status ? 'Something went wrong. Please try again.' : 'Cannot reach the server. Check your connection.'),
       errors: body.errors ?? {}, // field errors: { email: ["..."] }
       allowedNext: body.allowedNext ?? [], // only on invalid_transition
+      categoryId: body.categoryId ?? null, // only on category_deleted_exists (the category to restore)
     }
 
     // Session expired or never signed in: go to the login page (then the home page after sign-in).

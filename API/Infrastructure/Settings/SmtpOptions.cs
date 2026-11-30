@@ -1,4 +1,4 @@
-namespace API.Services.Settings;
+namespace API.Infrastructure.Settings;
 
 // Settings for sending email over SMTP ("Smtp" configuration section). In development these come
 // from user secrets (Gmail: smtp.gmail.com, port 587, an app password) — never from source code.

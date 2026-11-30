@@ -9,3 +9,8 @@ namespace API.DTOs.Categories;
 public record CategoryRequest(
     [Required, StringLength(60, MinimumLength = 1)] string Name,
     [Required] string DefaultAgentId);
+
+// Body of POST /categories/{id}/restore: the default agent for the restored category. The name is kept
+// (the admin can rename it afterwards with the normal edit).
+public record RestoreCategoryRequest(
+    [Required] string DefaultAgentId);

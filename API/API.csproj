@@ -8,10 +8,17 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="CloudinaryDotNet" Version="1.29.3" />
     <PackageReference Include="MailKit" Version="4.18.2" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.14" />
     <PackageReference Include="MongoDB.Driver" Version="3.13.0" />
     <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" Version="10.3.1" />
+  </ItemGroup>
+
+  <!-- The email card is compiled into API.dll, so it is always found, whatever folder the app runs from.
+       Read it with Assembly.GetManifestResourceStream("EmailTemplates.card.html"). -->
+  <ItemGroup>
+    <EmbeddedResource Include="Services\Email\Templates\card.html" LogicalName="EmailTemplates.card.html" />
   </ItemGroup>
 
 </Project>

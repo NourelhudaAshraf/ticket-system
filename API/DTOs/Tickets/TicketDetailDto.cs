@@ -1,3 +1,4 @@
+using API.DTOs.Attachments;
 using API.DTOs.Comments;
 using API.Models.Enums;
 
@@ -19,8 +20,10 @@ public record TicketDetailDto(
     DateTime CreatedAt,
     DateTime UpdatedAt,
     string Description,
-    string? RelatedTicketId,
+    // Description images, with signed URLs.
+    IReadOnlyList<AttachmentDto> Attachments,
     IReadOnlyList<CommentDto> Comments,
     DateTime? ResolvedAt,
     DateTime? ClosedAt,
+    DateTime? ReopenedAt,
     TicketPermissionsDto Permissions);

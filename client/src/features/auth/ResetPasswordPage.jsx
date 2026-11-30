@@ -1,10 +1,12 @@
 import { useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { Link, useSearchParams } from 'react-router'
 import { resetPassword } from '../../api/auth.js'
 import Button from '../../components/ui/Button.jsx'
+import FormErrorSummary from '../../components/ui/FormErrorSummary.jsx'
+import PasswordChecklist from '../../components/ui/PasswordChecklist.jsx'
 import PasswordInput from '../../components/ui/PasswordInput.jsx'
-import { useToast } from '../../components/ui/useToast.js'
+import { applyServerErrors, confirmPasswordRules, passwordRules } from '../../utils/validation.js'
 import AuthCard from './AuthCard.jsx'
 
 // Opened from the emailed link /reset-password?userId=...&token=... (password reset or admin
@@ -14,14 +16,16 @@ export default function ResetPasswordPage() {
   const userId = searchParams.get('userId')
   const token = searchParams.get('token')
   const [done, setDone] = useState(false)
-  const toast = useToast()
+  const [formErrors, setFormErrors] = useState([])
   const {
     register,
     handleSubmit,
     getValues,
     setError,
+    control,
     formState: { errors, isSubmitting },
-  } = useForm()
+  } = useForm({ mode: 'onTouched', defaultValues: { newPassword: '', confirmPassword: '' } })
+  const newPassword = useWatch({ control, name: 'newPassword' })
 
   if (!userId || !token) {
     return (
@@ -52,36 +56,33 @@ export default function ResetPasswordPage() {
   }
 
   async function onSubmit({ newPassword }) {
+    setFormErrors([])
     try {
       await resetPassword({ userId, token, newPassword })
       setDone(true)
     } catch (error) {
-      // A field problem goes under the field; anything else (e.g. expired link) in a toast.
-      if (error.errors.newPassword) setError('newPassword', { message: error.errors.newPassword[0] })
-      else toast.error(error.message)
+      // A field problem goes under the field; anything else (e.g. an expired link) in the summary.
+      setFormErrors(applyServerErrors(error, setError, ['newPassword']))
     }
   }
 
   return (
-    <AuthCard title="Choose a new password" subtitle="At least 8 characters, with a letter and a digit.">
+    <AuthCard title="Choose a new password" subtitle="Pick a password you don’t use anywhere else.">
       <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
+        <FormErrorSummary messages={formErrors} />
         <PasswordInput
           label="New password"
           autoComplete="new-password"
           error={errors.newPassword?.message}
-          {...register('newPassword', {
-            required: 'Enter a new password.',
-            minLength: { value: 8, message: 'Use at least 8 characters.' },
-            pattern: { value: /^(?=.*[A-Za-z])(?=.*\d).+$/, message: 'Use at least one letter and one digit.' },
-          })}
-        />
+          {...register('newPassword', passwordRules)}
+        >
+          <PasswordChecklist password={newPassword} />
+        </PasswordInput>
         <PasswordInput
           label="Confirm new password"
           autoComplete="new-password"
           error={errors.confirmPassword?.message}
-          {...register('confirmPassword', {
-            validate: (value) => value === getValues('newPassword') || 'The passwords do not match.',
-          })}
+          {...register('confirmPassword', confirmPasswordRules(getValues, 'newPassword'))}
         />
 
         <Button type="submit" loading={isSubmitting} className="md:w-full">

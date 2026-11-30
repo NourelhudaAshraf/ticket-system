@@ -1,7 +1,7 @@
 using System.Security.Claims;
-using API.Controllers.Infrastructure;
 using API.DTOs.Auth;
 using API.DTOs.Users;
+using API.Extensions;
 using API.Models.Entities;
 using API.Services.Auth;
 using Microsoft.AspNetCore.Authentication;
@@ -94,8 +94,8 @@ public class AuthController(AuthService authService) : ControllerBase
         return NoContent();
     }
 
-    // The facts stored inside the cookie (claims), like a JWT payload: id, name, role, and one
-    // "category" claim per agent category. ClaimsPrincipalExtensions.ToCurrentUser reads them back.
+    // The facts stored inside the cookie (claims), like a JWT payload: id, name, role, and the agent's
+    // "category" claim. ClaimsPrincipalExtensions.ToCurrentUser reads them back.
     private static ClaimsPrincipal BuildPrincipal(User user)
     {
         var claims = new List<Claim>
@@ -104,8 +104,11 @@ public class AuthController(AuthService authService) : ControllerBase
             new(ClaimTypes.Name, user.Name),
             new(ClaimTypes.Role, user.Role.ToString()),
         };
-        // claims do not support arrays so we can have same type multiple times
-        claims.AddRange(user.CategoryIds.Select(id => new Claim(ClaimsPrincipalExtensions.CategoryClaimType, id)));
+        // The agent's category, when they have one.
+        if (user.CategoryId is not null)
+        {
+            claims.Add(new Claim(ClaimsPrincipalExtensions.CategoryClaimType, user.CategoryId));
+        }
 
         var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
         return new ClaimsPrincipal(identity);

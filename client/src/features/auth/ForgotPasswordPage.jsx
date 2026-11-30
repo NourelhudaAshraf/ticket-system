@@ -3,8 +3,10 @@ import { useForm } from 'react-hook-form'
 import { Link } from 'react-router'
 import { forgotPassword } from '../../api/auth.js'
 import Button from '../../components/ui/Button.jsx'
+import FormErrorSummary from '../../components/ui/FormErrorSummary.jsx'
 import Input from '../../components/ui/Input.jsx'
 import { useToast } from '../../components/ui/useToast.js'
+import { applyServerErrors, emailRules } from '../../utils/validation.js'
 import AuthCard from './AuthCard.jsx'
 
 // Asks for an email and requests a reset link. The page never says whether the email has an
@@ -13,26 +15,34 @@ export default function ForgotPasswordPage() {
   const toast = useToast()
   const [sentTo, setSentTo] = useState(null)
   const [resending, setResending] = useState(false)
+  const [formErrors, setFormErrors] = useState([])
   const {
     register,
     handleSubmit,
+    setError,
     formState: { errors, isSubmitting },
-  } = useForm()
+  } = useForm({ mode: 'onTouched', defaultValues: { email: '' } })
 
-  async function send(email) {
+  async function onSubmit({ email }) {
+    setFormErrors([])
     try {
-      await forgotPassword(email)
-      setSentTo(email)
+      await forgotPassword(email.trim())
+      setSentTo(email.trim())
     } catch (error) {
-      toast.error(error.message)
+      setFormErrors(applyServerErrors(error, setError, ['email']))
     }
   }
 
   async function sendAgain() {
     setResending(true)
-    await send(sentTo)
-    setResending(false)
-    toast.success('A new link was sent.')
+    try {
+      await forgotPassword(sentTo)
+      toast.success('A new link was sent.')
+    } catch (error) {
+      toast.error(error.message)
+    } finally {
+      setResending(false)
+    }
   }
 
   if (sentTo) {
@@ -59,13 +69,14 @@ export default function ForgotPasswordPage() {
 
   return (
     <AuthCard title="Forgot your password?" subtitle="We'll email you a link to choose a new one.">
-      <form onSubmit={handleSubmit(({ email }) => send(email))} noValidate className="space-y-4">
+      <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
+        <FormErrorSummary messages={formErrors} />
         <Input
           label="Email"
           type="email"
           autoComplete="email"
           error={errors.email?.message}
-          {...register('email', { required: 'Enter your email.' })}
+          {...register('email', emailRules)}
         />
         <Button type="submit" loading={isSubmitting} className="md:w-full">
           Send reset link

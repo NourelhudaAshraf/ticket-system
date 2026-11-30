@@ -3,15 +3,18 @@ import { changeStatus, updatePriority } from '../../../api/tickets.js'
 import Button from '../../../components/ui/Button.jsx'
 import Select from '../../../components/ui/Select.jsx'
 import { useToast } from '../../../components/ui/useToast.js'
+import { formatDeadline } from '../../../utils/format.js'
+import { autoCloseDate } from '../../../utils/ticketDates.js'
 import ReassignDialog from './ReassignDialog.jsx'
 
-const STATUS_LABELS = { Open: 'Open', InProgress: 'In Progress', Resolved: 'Resolved', Closed: 'Closed' }
+const STATUS_LABELS = { Open: 'Open', InProgress: 'In Progress', Resolved: 'Resolved', Closed: 'Closed', Reopened: 'Re-opened' }
 
-// The button text for moving to each status (one step at a time: Open → In Progress → Resolved → Closed).
+// The button text for moving to each status (one step at a time: Open → In Progress → Resolved;
+// a Re-opened ticket goes back to In Progress, so it gets the same "Start work" button). Nobody closes
+// a ticket by hand: a Resolved ticket closes automatically after 7 days (US9).
 const STATUS_ACTIONS = {
   InProgress: { label: 'Start work', variant: 'primary' },
   Resolved: { label: 'Mark as resolved', variant: 'primary' },
-  Closed: { label: 'Close ticket', variant: 'secondary' },
 }
 
 const PRIORITIES = ['Low', 'Medium', 'High', 'Urgent']
@@ -71,6 +74,11 @@ export default function TicketActions({ ticket, onUpdated }) {
                 )
               })}
             </div>
+          ) : ticket.status === 'Resolved' ? (
+            <p className="text-sm text-slate-500">
+              Waiting for the customer — closes automatically on {formatDeadline(autoCloseDate(ticket))} unless they
+              re-open it.
+            </p>
           ) : (
             <p className="text-sm text-slate-500">This ticket is closed; its status can't change any more.</p>
           ))}

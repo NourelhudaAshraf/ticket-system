@@ -20,6 +20,9 @@ public class Ticket
     // Required, 1–5,000 chars.
     public string Description { get; set; } = string.Empty;
 
+    // 0–5 description images, embedded in the ticket (FR-110).
+    public List<Attachment> Attachments { get; set; } = [];
+
     // Required; changes only through reassignment.
     [BsonRepresentation(BsonType.ObjectId)]
     public string CategoryId { get; set; } = string.Empty;
@@ -38,10 +41,6 @@ public class Ticket
     [BsonRepresentation(BsonType.ObjectId)]
     public string AssignedAgentId { get; set; } = string.Empty;
 
-    // Optional follow-up reference; MUST be a ticket owned by the same customer.
-    [BsonRepresentation(BsonType.ObjectId)]
-    public string? RelatedTicketId { get; set; }
-
     // UpdatedAt changes on any comment or field change.
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
@@ -49,4 +48,8 @@ public class Ticket
     // Set when the ticket enters Resolved / Closed.
     public DateTime? ResolvedAt { get; set; }
     public DateTime? ClosedAt { get; set; }
+
+    // Set each time the customer re-opens the ticket. Old documents may still contain a
+    // "relatedTicketId" field from the removed follow-up feature; IgnoreExtraElements skips it.
+    public DateTime? ReopenedAt { get; set; }
 }

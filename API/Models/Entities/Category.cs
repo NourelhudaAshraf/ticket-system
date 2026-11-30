@@ -16,8 +16,8 @@ public class Category
     // Lower-cased trimmed name; unique index, so "Billing" and " billing " cannot both exist.
     public string NameNormalized { get; set; } = string.Empty;
 
-    // Required: an Agent who belongs to this category. Saving a category adds it to that agent's
-    // CategoryIds. The agents of a category are the users whose CategoryIds contain this Id.
+    // Required: an Agent who works in this category. Creating a category moves that agent into it
+    // (their User.CategoryId). The agents of a category are the users whose CategoryId is this Id.
     [BsonRepresentation(BsonType.ObjectId)]
     public string DefaultAgentId { get; set; } = string.Empty;
 

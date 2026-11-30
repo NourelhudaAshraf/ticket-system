@@ -1,10 +1,12 @@
-using API.Data;
 using API.DTOs.Comments;
 using API.DTOs.Common;
 using API.DTOs.Tickets;
 using API.Helpers.Tickets;
+using API.Infrastructure.Data;
+using API.Infrastructure.Storage;
 using API.Models.Entities;
 using API.Models.Enums;
+using API.Services.Attachments;
 using API.Services.Common;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -12,18 +14,28 @@ using MongoDB.Driver;
 namespace API.Services.Tickets;
 
 // Ticket use cases: create, read, list, comment, status, priority, reassign. Holds the database calls; who may do what
-// comes from TicketRules, and the response shapes from TicketMapper.
+// comes from TicketRules, and the response shapes from TicketMapper. After each successful change it tells the
+// publisher what happened, which sends the emails and notifications (research R25).
+//
+// Posts with images (new ticket, comment, re-open reason) are all-or-nothing (FR-116): the images are
+// stored first, and if the database save then fails they are deleted again.
 public class TicketService(
     MongoDbContext db,
     TimeProvider time,
+    TicketEventPublisher publisher,
+    AttachmentService attachments,
+    IImageStorage storage,
     ILogger<TicketService> logger)
 {
     private DateTime UtcNow => time.GetUtcNow().UtcDateTime;
 
+    // Every image of a ticket (description and comments) lives in this Cloudinary folder.
+    private static string ImageFolder(string ticketId) => $"tickets/{ticketId}";
+
     // A verified customer opens a ticket. It is assigned to the category's default agent right away
     // (FR-017), so every ticket always has an agent.
     public async Task<TicketDetailDto> CreateAsync(CurrentUserInfo user, CreateTicketRequest request,
-        CancellationToken cancellationToken = default)
+        IReadOnlyList<IFormFile> images, CancellationToken cancellationToken = default)
     {
         if (user.Role != UserRole.Customer)
         {
@@ -45,21 +57,16 @@ public class TicketService(
             throw AppException.CategoryDeleted();
         }
 
-        var relatedTicketId = string.IsNullOrWhiteSpace(request.RelatedTicketId) ? null : request.RelatedTicketId.Trim();
-        if (relatedTicketId is not null)
-        {
-            var ownsRelated = ObjectId.TryParse(relatedTicketId, out _)
-                && await db.Tickets.Find(t => t.Id == relatedTicketId && t.CustomerId == user.UserId)
-                    .AnyAsync(cancellationToken);
-            if (!ownsRelated)
-            {
-                throw AppException.Validation("relatedTicketId", "The related ticket must be one of your tickets.");
-            }
-        }
+        // The id is made here instead of by MongoDB, so the images' folder is known before the
+        // ticket is saved (research R21).
+        var ticketId = ObjectId.GenerateNewId().ToString();
+        var saved = await attachments.SaveAsync(images, ImageFolder(ticketId), user.UserId, cancellationToken);
 
         var now = UtcNow;
         var ticket = new Ticket
         {
+            Id = ticketId,
+            Attachments = saved,
             Title = request.Title.Trim(),
             Description = request.Description.Trim(),
             CategoryId = category.Id,
@@ -68,18 +75,20 @@ public class TicketService(
             Status = TicketStatus.Open,
             CustomerId = user.UserId,
             AssignedAgentId = category.DefaultAgentId,
-            RelatedTicketId = relatedTicketId,
             CreatedAt = now,
             UpdatedAt = now,
         };
 
-        await db.Tickets.InsertOneAsync(ticket, cancellationToken: cancellationToken);
+        await InsertOrUndoImagesAsync(
+            () => db.Tickets.InsertOneAsync(ticket, cancellationToken: cancellationToken), saved);
 
-        logger.LogInformation("Ticket {TicketId} created by {UserId}, assigned to {AgentId}",
-            ticket.Id, user.UserId, ticket.AssignedAgentId);
+        logger.LogInformation("Ticket {TicketId} created by {UserId} with {ImageCount} images, assigned to {AgentId}",
+            ticket.Id, user.UserId, saved.Count, ticket.AssignedAgentId);
+
+        await publisher.PublishAsync(new TicketEvent(TicketEventKind.Created, ticket, user));
 
         var names = await LoadNamesAsync([ticket], [], cancellationToken);
-        return TicketMapper.ToDetail(ticket, [], names, TicketRules.GetPermissions(user, ticket));
+        return TicketMapper.ToDetail(ticket, [], names, TicketRules.GetPermissions(user, ticket, UtcNow), storage);
     }
 
     // One ticket with its conversation. A ticket the user may not see gets 404, not 403,
@@ -91,13 +100,13 @@ public class TicketService(
         return await BuildDetailAsync(user, ticket, cancellationToken);
     }
 
-    // Moves the ticket one step: Open → InProgress → Resolved → Closed (FR-015). Only the assigned
+    // Moves the ticket one step: Open → InProgress → Resolved, or Reopened → InProgress (FR-104). Only the assigned
     // agent or an admin may do it; any other step answers 422 with the allowed next status.
     public async Task<TicketDetailDto> ChangeStatusAsync(CurrentUserInfo user, string id, ChangeStatusRequest request,
         CancellationToken cancellationToken = default)
     {
         var ticket = await FindVisibleAsync(user, id, cancellationToken);
-        var permissions = TicketRules.GetPermissions(user, ticket);
+        var permissions = TicketRules.GetPermissions(user, ticket, UtcNow);
 
         if (!permissions.CanChangeStatus)
         {
@@ -110,19 +119,162 @@ public class TicketService(
             throw AppException.InvalidTransition(permissions.AllowedNextStatuses);
         }
 
+        // Each Resolve sets ResolvedAt again, so the 7 days start over after a re-open (FR-166).
+        // Closed is never set here: only AutoCloseExpiredAsync closes tickets (FR-161).
         var update = Builders<Ticket>.Update.Set(t => t.Status, status);
         if (status == TicketStatus.Resolved)
         {
             update = update.Set(t => t.ResolvedAt, UtcNow);
         }
-        else if (status == TicketStatus.Closed)
-        {
-            update = update.Set(t => t.ClosedAt, UtcNow);
-        }
 
         var updated = await UpdateTicketAsync(ticket.Id, update, cancellationToken);
         logger.LogInformation("Ticket {TicketId} status {From} → {To} by {UserId}",
             ticket.Id, ticket.Status, status, user.UserId);
+
+        // `ticket` is the copy loaded before the update, so its Status is the old one.
+        await publisher.PublishAsync(
+            new TicketEvent(TicketEventKind.StatusChanged, updated, user, PreviousStatus: ticket.Status));
+
+        return await BuildDetailAsync(user, updated, cancellationToken);
+    }
+
+    // FR-162: closes every Resolved ticket whose 7 days have passed. Called every minute by the
+    // background job (Infrastructure/Background/TicketBackgroundJob.cs); nobody closes tickets by hand.
+    // Each ticket is closed with the same "Resolved and expired" filter, so a customer re-opening it at
+    // that very moment and this close can't both succeed. The customer is told like any status change,
+    // with CurrentUserInfo.System as the actor. Returns how many tickets were closed (for the log).
+    public async Task<int> AutoCloseExpiredAsync(CancellationToken cancellationToken = default)
+    {
+        var now = UtcNow;
+        var f = Builders<Ticket>.Filter;
+        var expired = f.And(
+            f.Eq(t => t.Status, TicketStatus.Resolved),
+            f.Lte(t => t.ResolvedAt, now.AddDays(-TicketRules.ReopenDays)));
+
+        var ids = await db.Tickets.Find(expired).Project(t => t.Id).ToListAsync(cancellationToken);
+
+        var closed = 0;
+        foreach (var id in ids)
+        {
+            var updated = await db.Tickets.FindOneAndUpdateAsync(
+                f.And(f.Eq(t => t.Id, id), expired),
+                Builders<Ticket>.Update
+                    .Set(t => t.Status, TicketStatus.Closed)
+                    .Set(t => t.ClosedAt, now)
+                    .Set(t => t.UpdatedAt, now),
+                new FindOneAndUpdateOptions<Ticket> { ReturnDocument = ReturnDocument.After },
+                cancellationToken);
+
+            if (updated is null)
+            {
+                continue; // re-opened at the last moment
+            }
+
+            closed++;
+            logger.LogInformation("Ticket {TicketId} closed automatically after {Days} days", id, TicketRules.ReopenDays);
+            await publisher.PublishAsync(new TicketEvent(TicketEventKind.StatusChanged, updated,
+                CurrentUserInfo.System, PreviousStatus: TicketStatus.Resolved));
+        }
+
+        return closed;
+    }
+
+    // Whether this user may see the ticket — the same rule as GET /tickets/{id}, without loading the
+    // ticket itself. The live hub asks this before letting a browser listen to a ticket's updates (FR-136).
+    public async Task<bool> CanViewAsync(CurrentUserInfo user, string ticketId, CancellationToken cancellationToken = default)
+    {
+        if (!ObjectId.TryParse(ticketId, out _))
+        {
+            return false;
+        }
+
+        var filter = Builders<Ticket>.Filter.And(
+            Builders<Ticket>.Filter.Eq(t => t.Id, ticketId),
+            TicketRules.VisibilityFilter(user));
+
+        return await db.Tickets.Find(filter).AnyAsync(cancellationToken);
+    }
+
+    // FR-102–FR-105, FR-163: the customer re-opens their Resolved ticket, within its 7 days, with a
+    // reason. The reason is saved as a comment FIRST, then the status changes — so a failure in between
+    // never leaves a Re-opened ticket without a reason; the customer just sees their reason and can try
+    // again (R18).
+    public async Task<TicketDetailDto> ReopenAsync(CurrentUserInfo user, string id, ReopenTicketRequest request,
+        IReadOnlyList<IFormFile> images, CancellationToken cancellationToken = default)
+    {
+        var ticket = await FindVisibleAsync(user, id, cancellationToken);
+
+        if (!TicketRules.CanReopen(user, ticket, UtcNow))
+        {
+            // Anyone but the ticket's customer (an agent, an admin) may not re-open at all (403).
+            var ownsTicket = user.Role == UserRole.Customer && ticket.CustomerId == user.UserId;
+            if (!ownsTicket)
+            {
+                throw AppException.Forbidden();
+            }
+
+            // Their own ticket: Closed or past its 7 days → too late (FR-163); any other status
+            // (e.g. still Open, or already re-opened) → not a valid move.
+            throw ticket.Status is TicketStatus.Closed or TicketStatus.Resolved
+                ? AppException.ReopenPeriodEnded()
+                : AppException.InvalidTransition([]);
+        }
+
+        // [StringLength] counted spaces too; "          x" must not pass as 10 characters.
+        var reason = request.Reason.Trim();
+        if (reason.Length < 10)
+        {
+            throw AppException.Validation("reason", "Tell us why you are re-opening the ticket (at least 10 characters).");
+        }
+
+        var saved = await attachments.SaveAsync(images, ImageFolder(ticket.Id), user.UserId, cancellationToken);
+
+        var now = UtcNow;
+        var comment = new Comment
+        {
+            TicketId = ticket.Id,
+            AuthorId = user.UserId,
+            Body = reason,
+            IsReopenReason = true,
+            Attachments = saved,
+            CreatedAt = now,
+        };
+        await InsertOrUndoImagesAsync(
+            () => db.Comments.InsertOneAsync(comment, cancellationToken: cancellationToken), saved);
+
+        // The filter also requires "Resolved and still within its 7 days", so if two re-opens arrive at
+        // the same moment only the first one matches, and a re-open racing the automatic close at the
+        // deadline can't win after the ticket was closed (FR-163).
+        var f = Builders<Ticket>.Filter;
+        var updated = await db.Tickets.FindOneAndUpdateAsync(
+            f.And(
+                f.Eq(t => t.Id, ticket.Id),
+                f.Eq(t => t.Status, TicketStatus.Resolved),
+                f.Gt(t => t.ResolvedAt, now.AddDays(-TicketRules.ReopenDays))),
+            Builders<Ticket>.Update
+                .Set(t => t.Status, TicketStatus.Reopened)
+                .Set(t => t.ReopenedAt, now)
+                .Set(t => t.UpdatedAt, now),
+            new FindOneAndUpdateOptions<Ticket> { ReturnDocument = ReturnDocument.After },
+            cancellationToken);
+
+        if (updated is null)
+        {
+            // Someone re-opened it first, or its 7 days ran out meanwhile (closed already, or about to
+            // be): remove our reason (and its images) so nothing is left orphaned, then say which.
+            await db.Comments.DeleteOneAsync(c => c.Id == comment.Id, CancellationToken.None);
+            await attachments.DeleteAsync(saved);
+            var current = await db.Tickets.Find(t => t.Id == ticket.Id)
+                .Project(t => t.Status)
+                .FirstOrDefaultAsync(CancellationToken.None);
+            throw current is TicketStatus.Closed or TicketStatus.Resolved
+                ? AppException.ReopenPeriodEnded()
+                : AppException.InvalidTransition([]);
+        }
+
+        logger.LogInformation("Ticket {TicketId} re-opened by {UserId}", ticket.Id, user.UserId);
+
+        await publisher.PublishAsync(new TicketEvent(TicketEventKind.Reopened, updated, user, Text: reason));
 
         return await BuildDetailAsync(user, updated, cancellationToken);
     }
@@ -133,7 +285,7 @@ public class TicketService(
     {
         var ticket = await FindVisibleAsync(user, id, cancellationToken);
 
-        if (!TicketRules.GetPermissions(user, ticket).CanEditPriority)
+        if (!TicketRules.GetPermissions(user, ticket, UtcNow).CanEditPriority)
         {
             throw AppException.Forbidden();
         }
@@ -146,6 +298,8 @@ public class TicketService(
                 .Set(t => t.PriorityRank, TicketRules.PriorityRank(priority)),
             cancellationToken);
 
+        await publisher.PublishAsync(new TicketEvent(TicketEventKind.PriorityChanged, updated, user));
+
         return await BuildDetailAsync(user, updated, cancellationToken);
     }
 
@@ -157,23 +311,22 @@ public class TicketService(
     {
         var ticket = await FindVisibleAsync(user, id, cancellationToken);
 
-        if (!TicketRules.GetPermissions(user, ticket).CanReassign)
+        if (!TicketRules.GetPermissions(user, ticket, UtcNow).CanReassign)
         {
             throw AppException.Forbidden();
         }
 
-        var categoryExists = ObjectId.TryParse(request.CategoryId, out _)
-            && await db.Categories.Find(c => c.Id == request.CategoryId && !c.IsDeleted).AnyAsync(cancellationToken);
-        if (!categoryExists)
-        {
-            throw AppException.CategoryDeleted();
-        }
-
-        var agentEligible = ObjectId.TryParse(request.AgentId, out _)
-            && await db.Users
-                .Find(u => u.Id == request.AgentId && u.Role == UserRole.Agent && u.CategoryIds.Contains(request.CategoryId))
-                .AnyAsync(cancellationToken);
-        if (!agentEligible)
+        // The new agent's category decides the ticket's category (FR-150). An agent with no
+        // category, or whose category was deleted, cannot take tickets.
+        var agentCategoryId = ObjectId.TryParse(request.AgentId, out _)
+            ? await db.Users
+                .Find(u => u.Id == request.AgentId && u.Role == UserRole.Agent && u.CategoryId != null)
+                .Project(u => u.CategoryId)
+                .FirstOrDefaultAsync(cancellationToken)
+            : null;
+        var categoryActive = agentCategoryId is not null
+            && await db.Categories.Find(c => c.Id == agentCategoryId && !c.IsDeleted).AnyAsync(cancellationToken);
+        if (!categoryActive)
         {
             throw AppException.AgentNotEligible();
         }
@@ -182,11 +335,18 @@ public class TicketService(
             ticket.Id,
             Builders<Ticket>.Update
                 .Set(t => t.AssignedAgentId, request.AgentId)
-                .Set(t => t.CategoryId, request.CategoryId),
+                .Set(t => t.CategoryId, agentCategoryId),
             cancellationToken);
 
         logger.LogInformation("Ticket {TicketId} reassigned to {AgentId} in category {CategoryId} by {UserId}",
-            ticket.Id, request.AgentId, request.CategoryId, user.UserId);
+            ticket.Id, request.AgentId, agentCategoryId, user.UserId);
+
+        // Moving the ticket to another category but keeping the same agent is not a new assignment,
+        // so nobody needs to be told.
+        if (request.AgentId != ticket.AssignedAgentId)
+        {
+            await publisher.PublishAsync(new TicketEvent(TicketEventKind.Assigned, updated, user));
+        }
 
         return await BuildDetailAsync(user, updated, cancellationToken);
     }
@@ -259,9 +419,10 @@ public class TicketService(
         return new PagedResult<TicketSummaryDto>(items, query.Page, query.PageSize, totalCount);
     }
 
-    // Adds a message to the conversation. Resolved and Closed tickets are read-only (FR-018).
+    // Adds a message to the conversation: text, images, or both (FR-115). Resolved and Closed tickets
+    // are read-only until re-opened.
     public async Task<CommentDto> AddCommentAsync(CurrentUserInfo user, string id, AddCommentRequest request,
-        CancellationToken cancellationToken = default)
+        IReadOnlyList<IFormFile> images, CancellationToken cancellationToken = default)
     {
         var ticket = await FindVisibleAsync(user, id, cancellationToken);
 
@@ -271,21 +432,31 @@ public class TicketService(
         }
 
         // e.g. an agent who sees the ticket through a category but is not assigned to it.
-        if (!TicketRules.GetPermissions(user, ticket).CanComment)
+        if (!TicketRules.GetPermissions(user, ticket, UtcNow).CanComment)
         {
             throw AppException.Forbidden();
         }
+
+        // Only this method sees both the text and the files, so the "one or the other" rule lives here.
+        if (string.IsNullOrWhiteSpace(request.Body) && images.Count == 0)
+        {
+            throw AppException.Validation("body", "Write a message or attach an image.");
+        }
+
+        var saved = await attachments.SaveAsync(images, ImageFolder(ticket.Id), user.UserId, cancellationToken);
 
         var now = UtcNow;
         var comment = new Comment
         {
             TicketId = ticket.Id,
             AuthorId = user.UserId,
-            Body = request.Body.Trim(),
+            Body = request.Body?.Trim() ?? "",
+            Attachments = saved,
             CreatedAt = now,
         };
 
-        await db.Comments.InsertOneAsync(comment, cancellationToken: cancellationToken);
+        await InsertOrUndoImagesAsync(
+            () => db.Comments.InsertOneAsync(comment, cancellationToken: cancellationToken), saved);
 
         // A new message counts as activity, so the ticket moves up in "recently updated" lists.
         await db.Tickets.UpdateOneAsync(
@@ -293,8 +464,25 @@ public class TicketService(
             Builders<Ticket>.Update.Set(t => t.UpdatedAt, now),
             cancellationToken: cancellationToken);
 
+        await publisher.PublishAsync(new TicketEvent(TicketEventKind.Commented, ticket, user, Text: comment.Body));
+
         var names = await LoadNamesAsync([], [comment], cancellationToken);
-        return TicketMapper.ToComment(comment, names);
+        return TicketMapper.ToComment(comment, names, storage);
+    }
+
+    // Saves a post that carries already-stored images. If the save fails, the images are deleted
+    // again before the error goes on, so storage never keeps images that belong to nothing (FR-116).
+    private async Task InsertOrUndoImagesAsync(Func<Task> insert, List<Attachment> saved)
+    {
+        try
+        {
+            await insert();
+        }
+        catch
+        {
+            await attachments.DeleteAsync(saved);
+            throw; // the original error, unchanged — the exception handler still answers 500
+        }
     }
 
     // Every ticket change goes through here: one update by id that also bumps UpdatedAt, returning the
@@ -320,7 +508,7 @@ public class TicketService(
             .ToListAsync(cancellationToken);
 
         var names = await LoadNamesAsync([ticket], comments, cancellationToken);
-        return TicketMapper.ToDetail(ticket, comments, names, TicketRules.GetPermissions(user, ticket));
+        return TicketMapper.ToDetail(ticket, comments, names, TicketRules.GetPermissions(user, ticket, UtcNow), storage);
     }
 
     // The ticket if it exists AND the user may see it; otherwise 404 either way.
@@ -401,19 +589,20 @@ public class TicketService(
         };
     }
 
-    // One category if given (it must be one of the agent's), otherwise all of the agent's categories.
+    // The agent's own category. Asking for another category is 403; an agent with no category
+    // (theirs was deleted) gets an empty list rather than an error.
     private static FilterDefinition<Ticket> AgentCategoryFilter(CurrentUserInfo user, string? categoryId)
     {
         var f = Builders<Ticket>.Filter;
 
-        if (string.IsNullOrEmpty(categoryId))
+        if (!string.IsNullOrEmpty(categoryId) && categoryId != user.CategoryId)
         {
-            return f.In(t => t.CategoryId, user.CategoryIds);
+            throw AppException.Forbidden();
         }
 
-        return user.CategoryIds.Contains(categoryId)
-            ? f.Eq(t => t.CategoryId, categoryId)
-            : throw AppException.Forbidden();
+        return user.CategoryId is null
+            ? f.Where(_ => false)
+            : f.Eq(t => t.CategoryId, user.CategoryId);
     }
 
     private static string DefaultScope(UserRole role) => role switch

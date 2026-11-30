@@ -1,20 +1,25 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { createUser, updateUser } from '../../../api/users.js'
 import Button from '../../../components/ui/Button.jsx'
+import FormErrorSummary from '../../../components/ui/FormErrorSummary.jsx'
 import Input from '../../../components/ui/Input.jsx'
 import Modal from '../../../components/ui/Modal.jsx'
 import Select from '../../../components/ui/Select.jsx'
 import { useToast } from '../../../components/ui/useToast.js'
+import { applyServerErrors, emailRules, nameRules } from '../../../utils/validation.js'
 
 const ROLES = ['Customer', 'Agent', 'Admin']
 
 // One dialog for both "Invite agent" (user = null) and "Edit user" (user = the row being edited).
 // Inviting creates an Agent without a password; they get an email to choose one (valid 72 h).
-// Editing changes name, role, and categories (the email can't change). Only agents have categories.
+// Editing changes name, role, and category (the email can't change). Only agents have a
+// category: exactly one (FR-146), required once any category exists.
 export default function UserFormModal({ open, user, categories, onClose, onSaved }) {
   const toast = useToast()
   const editing = !!user
+  // Server messages that belong to no field, e.g. "This agent is a category's default agent…".
+  const [formErrors, setFormErrors] = useState([])
   const {
     register,
     handleSubmit,
@@ -22,7 +27,13 @@ export default function UserFormModal({ open, user, categories, onClose, onSaved
     reset,
     setError,
     formState: { errors, isSubmitting },
-  } = useForm()
+  } = useForm({ mode: 'onTouched' })
+
+  // Closing also clears any server messages, so the next opening starts clean.
+  function close() {
+    setFormErrors([])
+    onClose()
+  }
 
   // Fill the form each time the dialog opens (empty for an invite, the user's values for an edit).
   useEffect(() => {
@@ -31,41 +42,43 @@ export default function UserFormModal({ open, user, categories, onClose, onSaved
         name: user?.name ?? '',
         email: user?.email ?? '',
         role: user?.role ?? 'Agent',
-        categoryIds: user?.categoryIds ?? [],
+        categoryId: user?.categoryId ?? '',
       })
     }
   }, [open, user, reset])
 
-  // The current role choice (shows or hides the categories, and keeps the Role dropdown's label in sync).
+  // The current role (shows or hides the category) and category (keeps the dropdowns' labels in
+  // sync after reset()).
   const role = useWatch({ control, name: 'role' })
+  const categoryId = useWatch({ control, name: 'categoryId' })
+  const name = useWatch({ control, name: 'name' })
 
   async function onSubmit(values) {
-    // Customers and admins never have categories.
-    const categoryIds = values.role === 'Agent' ? (values.categoryIds || []) : []
+    // Customers and admins never have a category.
+    const categoryId = values.role === 'Agent' && values.categoryId ? values.categoryId : null
+    setFormErrors([])
     try {
       const saved = editing
-        ? await updateUser(user.id, { name: values.name, role: values.role, categoryIds })
-        : await createUser({ name: values.name, email: values.email, role: 'Agent', categoryIds })
+        ? await updateUser(user.id, { name: values.name.trim(), role: values.role, categoryId })
+        : await createUser({ name: values.name.trim(), email: values.email.trim(), role: 'Agent', categoryId })
       toast.success(editing ? 'User saved.' : `Invitation sent to ${saved.email}.`)
       onSaved(saved)
     } catch (error) {
-      if (error.code === 'email_taken') return setError('email', { message: error.message })
-      // e.g. "This agent is a category's default agent; choose another default agent first."
-      if (error.code === 'agent_is_default') return setError('root', { message: error.message })
-      const fields = Object.entries(error.errors).filter(([field]) => ['name', 'email', 'role', 'categoryIds'].includes(field))
-      if (fields.length) fields.forEach(([field, messages]) => setError(field, { message: messages[0] }))
-      else toast.error(error.message)
+      // Field problems (email_taken, name, category…) go under their fields; the rest (e.g.
+      // agent_is_default) in the summary at the top.
+      if (error.code === 'email_taken') return setError('email', { type: 'server', message: error.message })
+      setFormErrors(applyServerErrors(error, setError, ['name', 'email', 'role', 'categoryId']))
     }
   }
 
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={close}
       title={editing ? `Edit ${user.name}` : 'Invite agent'}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" onClick={close}>
             Cancel
           </Button>
           <Button type="submit" form="user-form" loading={isSubmitting}>
@@ -75,13 +88,13 @@ export default function UserFormModal({ open, user, categories, onClose, onSaved
       }
     >
       <form id="user-form" onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
+        <FormErrorSummary messages={formErrors} />
         <Input
           label="Name"
+          maxLength={100}
+          count={name?.length ?? 0}
           error={errors.name?.message}
-          {...register('name', {
-            validate: (value) => value.trim().length > 0 || 'Enter a name.',
-            maxLength: { value: 100, message: 'Use at most 100 characters.' },
-          })}
+          {...register('name', nameRules)}
         />
 
         {editing ? (
@@ -94,15 +107,12 @@ export default function UserFormModal({ open, user, categories, onClose, onSaved
             label="Email"
             type="email"
             error={errors.email?.message}
-            {...register('email', {
-              required: 'Enter an email.',
-              pattern: { value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: 'Enter a valid email address.' },
-            })}
+            {...register('email', emailRules)}
           />
         )}
 
         {editing && (
-          <Select label="Role" value={role ?? ''} error={errors.role?.message} {...register('role')}>
+          <Select label="Role" value={role ?? ''} error={errors.role?.message} {...register('role', { required: 'Choose a role.' })}>
             {ROLES.map((r) => (
               <option key={r} value={r}>
                 {r}
@@ -111,36 +121,40 @@ export default function UserFormModal({ open, user, categories, onClose, onSaved
           </Select>
         )}
 
-        {role === 'Agent' && (
-          <fieldset>
-            <legend className="mb-1.5 text-sm font-medium text-slate-700">Categories</legend>
-            {categories.length === 0 ? (
-              <p className="text-sm text-slate-500">No categories yet.</p>
-            ) : (
-              <div className="grid gap-2 sm:grid-cols-2">
+        {role === 'Agent' &&
+          (categories.length === 0 ? (
+            // A brand-new system: the first agent is invited before any category exists. Creating a
+            // category with them as default agent puts them in it.
+            <p className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-600">
+              No categories yet. After inviting this agent, create a category and choose them as its default agent.
+            </p>
+          ) : (
+            <div>
+              <Select
+                label="Category"
+                value={categoryId ?? ''}
+                error={errors.categoryId?.message}
+                {...register('categoryId', { required: 'Choose a category for this agent.' })}
+              >
+                <option value="">Choose a category</option>
                 {categories.map((c) => (
-                  <label
-                    key={c.id}
-                    className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-slate-200 px-3 text-sm text-slate-700 hover:bg-slate-50 has-checked:border-indigo-300 has-checked:bg-indigo-50"
-                  >
-                    <input type="checkbox" value={c.id} className="size-4 accent-indigo-600" {...register('categoryIds')} />
+                  <option key={c.id} value={c.id}>
                     {c.name}
-                  </label>
+                  </option>
                 ))}
-              </div>
-            )}
-            <p className="mt-1 text-xs text-slate-500">Optional. Agents only see tickets in their categories and tickets assigned to them.</p>
-            {errors.categoryIds && <p className="mt-1 text-sm text-red-600">{errors.categoryIds.message}</p>}
-          </fieldset>
-        )}
+              </Select>
+              <p className="mt-1 text-xs text-slate-500">
+                Each agent works in one category. They see its tickets and any ticket assigned to them.
+              </p>
+            </div>
+          ))}
 
         {editing && user.role === 'Agent' && role !== 'Agent' && (
           <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
-            {user.name} will stop being an agent and leave all their categories.
+            {user.name} will stop being an agent and leave their category.
           </p>
         )}
 
-        {errors.root && <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{errors.root.message}</p>}
       </form>
     </Modal>
   )

@@ -19,6 +19,7 @@ const STATUSES = [
   { value: 'InProgress', label: 'In Progress' },
   { value: 'Resolved', label: 'Resolved' },
   { value: 'Closed', label: 'Closed' },
+  { value: 'Reopened', label: 'Re-opened' },
 ]
 
 const PRIORITIES = [

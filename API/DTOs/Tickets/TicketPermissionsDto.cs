@@ -11,4 +11,9 @@ public record TicketPermissionsDto(
     bool CanChangeStatus,
     IReadOnlyList<TicketStatus> AllowedNextStatuses,
     bool CanEditPriority,
-    bool CanReassign);
+    bool CanReassign,
+    // Only the ticket's customer, only while it is Resolved and within its 7 days (FR-102, FR-163).
+    bool CanReopen,
+    // The re-open deadline, which is also when the ticket closes automatically (FR-164). Set for the
+    // ticket's customer on a Resolved ticket; null otherwise.
+    DateTime? ReopenUntil);

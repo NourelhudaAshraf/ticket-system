@@ -11,11 +11,17 @@ const columns = [c.title, c.customer, c.category, c.assignedTo, c.status, c.prio
 // /admin/tickets — every ticket (scope=all) with status, priority, category, and date filters,
 // search, sorting, and paging. The starting filters come from the query string, so the dashboard
 // cards can link here, e.g. /admin/tickets?priority=High&createdFrom=2026-11-01.
+// The Category filter also offers deleted categories, after the active ones and marked "(deleted)",
+// so tickets left in a deleted category can be found and reassigned (FR-155).
 export default function AdminTicketsPage() {
   const [searchParams] = useSearchParams()
   const [createdFrom, setCreatedFrom] = useState(searchParams.get('createdFrom') ?? '')
   const [createdTo, setCreatedTo] = useState(searchParams.get('createdTo') ?? '')
-  const categories = useApi(listCategories)
+  const categories = useApi(() => listCategories({ includeDeleted: true }))
+  const categoryOptions = [
+    ...(categories.data ?? []).filter((cat) => !cat.isDeleted),
+    ...(categories.data ?? []).filter((cat) => cat.isDeleted).map((cat) => ({ ...cat, name: cat.name + ' (deleted)' })),
+  ]
 
   const initial = {
     status: searchParams.get('status') ?? '',
@@ -43,7 +49,7 @@ export default function AdminTicketsPage() {
         columns={columns}
         showPriority
         showSort
-        categories={categories.data ?? []}
+        categories={categoryOptions}
         initial={initial}
         createdFrom={createdFrom}
         createdTo={createdTo}

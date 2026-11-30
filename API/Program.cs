@@ -1,15 +1,21 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using API.Controllers.Infrastructure;
-using API.Data;
+using API.Controllers.Hubs;
 using API.DTOs.Common;
+using API.Infrastructure.Background;
+using API.Infrastructure.Data;
+using API.Infrastructure.Email;
+using API.Infrastructure.Settings;
+using API.Infrastructure.Storage;
+using API.Middleware;
 using API.Models.Entities;
 using API.Models.Enums;
+using API.Services.Attachments;
 using API.Services.Auth;
 using API.Services.Categories;
 using API.Services.Dashboard;
 using API.Services.Email;
-using API.Services.Settings;
+using API.Services.Notifications;
 using API.Services.Tickets;
 using API.Services.Users;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -40,6 +46,7 @@ builder.Logging.AddJsonConsole(options => options.IncludeScopes = true);
 builder.Services.Configure<MongoOptions>(builder.Configuration.GetSection(MongoOptions.SectionName));
 builder.Services.Configure<AppOptions>(builder.Configuration.GetSection(AppOptions.SectionName));
 builder.Services.Configure<SmtpOptions>(builder.Configuration.GetSection(SmtpOptions.SectionName));
+builder.Services.Configure<CloudinaryOptions>(builder.Configuration.GetSection(CloudinaryOptions.SectionName));
 
 // ---------- Services (dependency injection) ----------
 // Singleton = one instance for the whole app. Scoped = a new instance per HTTP request.
@@ -55,9 +62,24 @@ builder.Services.AddScoped<DatabaseInitializer>();
 //depends on interface instead of concrete class, so that we can change provider (outlook) if needed
 builder.Services.AddScoped<IEmailSender, SmtpEmailSender>();
 builder.Services.AddScoped<EmailService>();
+// Image storage: one Cloudinary client for the whole app (thread-safe, like MongoClient). Services
+// depend on IImageStorage, so the provider can be swapped here.
+builder.Services.AddSingleton<IImageStorage, CloudinaryImageStorage>();
+builder.Services.AddScoped<AttachmentService>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<CategoryService>();
 builder.Services.AddScoped<TicketService>();
+// Runs notifications after each ticket change; TicketService asks for it in its constructor.
+builder.Services.AddScoped<TicketEventPublisher>();
+builder.Services.AddScoped<NotificationService>();
+// Timer work that runs every minute with no request: emails for unread notifications (US8).
+// Started when the app runs, after the database setup below.
+builder.Services.AddHostedService<TicketBackgroundJob>();
+
+// ---------- Live updates (SignalR) ----------
+// Built into ASP.NET Core (no package). Enums are sent as text ("StatusChanged"), as in the REST API.
+builder.Services.AddSignalR()
+    .AddJsonProtocol(options => options.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddScoped<AdminSeeder>();
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<DashboardService>();
@@ -161,6 +183,9 @@ app.UseAuthentication();
 app.UseAuthorization();
 // 5. Finally run the matching controller action.
 app.MapControllers();
+// The live channel (contracts/realtime-hub.md). [Authorize] on the hub plus the fallback policy keep
+// it signed-in only; the browser connects through the Vite proxy so the ts_auth cookie is sent.
+app.MapHub<NotificationHub>("/hubs/notifications");
 
 app.Run();
 

@@ -7,8 +7,8 @@ export const listUsers = (params) => client.get('/admin/users', { params }).then
 
 export const getUser = (id) => client.get(`/admin/users/${id}`).then((r) => r.data)
 
-// Invites a user: { name, email, role, categoryIds } — they get an email to choose a password.
+// Invites a user: { name, email, role, categoryId } — they get an email to choose a password.
 export const createUser = (user) => client.post('/admin/users', user).then((r) => r.data)
 
-// { name, role, categoryIds } (the email can't be changed)
+// { name, role, categoryId } (the email can't be changed)
 export const updateUser = (id, user) => client.put(`/admin/users/${id}`, user).then((r) => r.data)

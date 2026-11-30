@@ -1,10 +1,11 @@
+using API.Infrastructure.Settings;
 using API.Models.Entities;
 using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Conventions;
 using MongoDB.Driver;
 
-namespace API.Data;
+namespace API.Infrastructure.Data;
 
 // The one place that knows the database and collection names. Services receive this class
 // through dependency injection and use its typed collections. Registered as a singleton:
@@ -21,12 +22,14 @@ public class MongoDbContext
         Categories = database.GetCollection<Category>("categories");
         Tickets = database.GetCollection<Ticket>("tickets");
         Comments = database.GetCollection<Comment>("ticketComments");
+        Notifications = database.GetCollection<Notification>("notifications");
     }
 
     public IMongoCollection<User> Users { get; }
     public IMongoCollection<Category> Categories { get; }
     public IMongoCollection<Ticket> Tickets { get; }
     public IMongoCollection<Comment> Comments { get; }
+    public IMongoCollection<Notification> Notifications { get; }
 
     // Conventions tell the driver how to map every class without per-property attributes:
     // camelCase field names (Name → "name"), enums saved as text ("Admin", not 2), and unknown

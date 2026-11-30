@@ -1,4 +1,4 @@
-namespace API.Data;
+namespace API.Infrastructure.Settings;
 
 // Typed settings for the "Mongo" configuration section (options pattern). Program.cs binds this
 // class to configuration, so code asks for IOptions<MongoOptions> instead of reading raw strings.

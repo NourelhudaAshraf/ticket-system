@@ -4,7 +4,8 @@ using API.Models.Enums;
 namespace API.DTOs.Users;
 
 // Inputs for admin user management (/api/v1/admin/users).
-// Role-dependent rules (only agents have categories, the default-agent rule) are checked in UserService.
+// Role-dependent rules (only agents have a category, it is required for them, the default-agent
+// rule) are checked in UserService.
 
 // POST: invite a user. They get no password; the invitation email lets them choose one.
 public record CreateUserRequest(
@@ -12,13 +13,14 @@ public record CreateUserRequest(
     [Required, EmailAddress] string Email,
     // Nullable so a missing role is a 400 instead of silently becoming Customer (the enum's 0).
     [Required] UserRole? Role,
-    IReadOnlyList<string>? CategoryIds);
+    // The agent's one category (its id); ignored for other roles.
+    string? CategoryId);
 
-// PUT: edit name, role, and categories. The email can't be changed.
+// PUT: edit name, role, and category. The email can't be changed.
 public record UpdateUserRequest(
     [Required, StringLength(100, MinimumLength = 1)] string Name,
     [Required] UserRole? Role,
-    IReadOnlyList<string>? CategoryIds);
+    string? CategoryId);
 
 // GET query: ?role=Agent&q=ann&page=1&pageSize=20
 public class UserListQuery

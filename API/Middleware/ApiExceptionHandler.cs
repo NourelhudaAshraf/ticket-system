@@ -2,7 +2,7 @@ using API.DTOs.Common;
 using API.Services.Common;
 using Microsoft.AspNetCore.Diagnostics;
 
-namespace API.Controllers.Infrastructure;
+namespace API.Middleware;
 
 // Turns any exception that escapes a controller into the standard error body (DTOs/Common/ErrorResponse).
 // Services only throw AppException; this is the one place that decides what the client receives,
@@ -30,6 +30,16 @@ public class ApiExceptionHandler(ILogger<ApiExceptionHandler> logger) : IExcepti
                 logger.LogWarning("Forbidden ({Code}) on {Method} {Path}",
                     appException.Code, httpContext.Request.Method, httpContext.Request.Path);
             }
+        }
+        else if (exception is BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge })
+        {
+            // The request went over [RequestSizeLimit] (an upload above 30 MB). Kestrel stops reading
+            // and throws this; without this branch it would look like a 500 server error.
+            var tooLarge = AppException.RequestTooLarge();
+            status = tooLarge.Status;
+            body = new ErrorResponse(tooLarge.Code, tooLarge.Message);
+            logger.LogWarning("Request too large on {Method} {Path}",
+                httpContext.Request.Method, httpContext.Request.Path);
         }
         else
         {

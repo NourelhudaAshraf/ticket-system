@@ -1,6 +1,6 @@
-using API.Data;
 using API.DTOs.Auth;
 using API.Helpers.Auth;
+using API.Infrastructure.Data;
 using API.Models.Entities;
 using API.Models.Enums;
 using API.Services.Common;

@@ -22,7 +22,7 @@ const TABS = [
 
 // /admin/users — users in two tabs, Customers and Agents (the tab is kept in the URL: ?tab=agents).
 // Search by name or email, paging, "Invite agent", and an Edit dialog for name, role, and
-// categories. There is no delete or deactivate (FR-025).
+// category (one per agent). There is no delete or deactivate (FR-025).
 export default function AdminUsersPage() {
   const toast = useToast()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -66,15 +66,14 @@ export default function AdminUsersPage() {
           { key: 'name', header: 'Name', render: (u) => <span className="font-medium text-slate-900">{u.name}</span> },
           { key: 'email', header: 'Email', render: (u) => <span className="break-all">{u.email}</span> },
           {
-            key: 'categories',
-            header: 'Categories',
+            key: 'category',
+            header: 'Category',
+            // A deleted category is not in categoryNames, so it shows as "No category" too.
             render: (u) =>
-              u.categoryIds.length ? (
-                <span className="inline-flex flex-wrap justify-end gap-1 md:justify-start">
-                  {u.categoryIds.map((id) => categoryNames[id] && <Badge key={id} tone="blue">{categoryNames[id]}</Badge>)}
-                </span>
+              categoryNames[u.categoryId] ? (
+                <Badge tone="blue">{categoryNames[u.categoryId]}</Badge>
               ) : (
-                <span className="text-slate-400">None</span>
+                <Badge tone="orange">No category</Badge>
               ),
           },
           { key: 'status', header: 'Status', render: statusBadge },

@@ -2,14 +2,14 @@ using System.Security.Claims;
 using API.Models.Enums;
 using API.Services.Common;
 
-namespace API.Controllers.Infrastructure;
+namespace API.Extensions;
 
 // Turns the signed-in user's cookie claims (the controller's `User`, like `req.user` in Express)
 // into the plain CurrentUserInfo record that services take. Written as an extension method, so a
 // controller can call `User.ToCurrentUser()` as if ClaimsPrincipal had that method built in.
 public static class ClaimsPrincipalExtensions
 {
-    // Claim type for an agent's categories; AuthController adds one claim per category at sign-in.
+    // Claim type for an agent's category; AuthController adds it at sign-in when the agent has one.
     public const string CategoryClaimType = "category";
 
     // "this ClaimsPrincipal user" is what makes it an extension method: `User.ToCurrentUser()`
@@ -26,6 +26,8 @@ public static class ClaimsPrincipalExtensions
             UserId: Required(ClaimTypes.NameIdentifier),
             Name: Required(ClaimTypes.Name),
             Role: Enum.Parse<UserRole>(Required(ClaimTypes.Role)),
-            CategoryIds: user.FindAll(CategoryClaimType).Select(c => c.Value).ToList());
+            // A cookie from before US6 may still carry several category claims; the first one is used
+            // until the next sign-in.
+            CategoryId: user.FindFirst(CategoryClaimType)?.Value);
     }
 }

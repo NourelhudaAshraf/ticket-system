@@ -1,4 +1,3 @@
-import { NavLink, useParams } from 'react-router'
 import { listCategories } from '../../api/categories.js'
 import { useAuth } from '../../auth/useAuth.js'
 import Badge from '../../components/ui/Badge.jsx'
@@ -8,20 +7,19 @@ import { useApi } from '../../hooks/useApi.js'
 import TicketList from '../tickets/components/TicketList.jsx'
 import { ticketColumns as c } from '../tickets/components/ticketColumns.jsx'
 
-// /categories/:categoryId? — every ticket in the agent's categories, whoever it is assigned to.
-// One tab per category plus "All". Tickets assigned to someone else are read-only for this agent
-// (they can open and read them, not reply or change them), so they get a "Read-only" badge.
+// /categories — every ticket in the agent's category (the one category they work in, FR-146), whoever it is
+// assigned to. Tickets assigned to someone else are read-only for this agent (they can open and read
+// them, not reply or change them), so they get a "Read-only" badge. An agent without a category
+// (theirs was deleted) sees a message instead (FR-147).
 export default function CategoryTicketsPage() {
-  const { categoryId } = useParams()
   const { user } = useAuth()
   const categories = useApi(listCategories)
 
-  // Only the categories this agent belongs to, in the API's (alphabetical) order.
-  const mine = categories.data?.filter((cat) => user.categoryIds.includes(cat.id)) ?? []
+  // Their category; a deleted category is not in the list, so it counts as none.
+  const myCategory = categories.data?.find((cat) => cat.id === user.categoryId)
 
   const columns = [
     c.title,
-    ...(categoryId ? [] : [c.category]),
     {
       key: 'assignedAgentName',
       header: 'Assigned to',
@@ -40,51 +38,34 @@ export default function CategoryTicketsPage() {
     c.updated,
   ]
 
-  if (user.categoryIds.length === 0) {
+  if (categories.loading && !categories.data) {
+    return <Skeleton className="h-9 w-64" />
+  }
+
+  if (!user.categoryId || (categories.data && !myCategory)) {
     return (
       <div>
-        <h1 className="mb-6 text-2xl font-bold tracking-tight text-slate-900">Category tickets</h1>
-        <EmptyState title="No categories yet" message="Ask an admin to add you to a category." />
+        <h1 className="mb-6 text-2xl font-bold tracking-tight text-slate-900">My category tickets</h1>
+        <EmptyState
+          title="You are not in a category yet"
+          message="Ask an admin to add you to one. Tickets assigned to you are still in My queue."
+        />
       </div>
     )
   }
 
-  const tabClass = ({ isActive }) =>
-    `inline-flex min-h-11 shrink-0 items-center rounded-xl px-4 text-sm font-medium whitespace-nowrap transition-colors ${
-      isActive ? 'bg-white text-indigo-700 shadow-sm ring ring-slate-200' : 'text-slate-600 hover:bg-white/60 hover:text-slate-900'
-    }`
-
   return (
     <div>
-      <h1 className="mb-4 text-2xl font-bold tracking-tight text-slate-900">Category tickets</h1>
+      <h1 className="mb-6 text-2xl font-bold tracking-tight text-slate-900">
+        {myCategory ? `${myCategory.name} tickets` : 'My category tickets'}
+      </h1>
 
-      {/* Tabs scroll sideways on narrow screens instead of widening the page. */}
-      <nav aria-label="Categories" className="mb-6 -mx-1 overflow-x-auto">
-        <div className="inline-flex gap-1 rounded-2xl bg-slate-100 p-1">
-          <NavLink to="/categories" end className={tabClass}>
-            All my categories
-          </NavLink>
-          {categories.loading && !categories.data ? (
-            <Skeleton className="h-11 w-32" />
-          ) : (
-            mine.map((cat) => (
-              <NavLink key={cat.id} to={`/categories/${cat.id}`} className={tabClass}>
-                {cat.name}
-              </NavLink>
-            ))
-          )}
-        </div>
-      </nav>
-
-      {/* key: a new tab starts with fresh filters and page 1. */}
       <TicketList
-        key={categoryId ?? 'all'}
         scope="category"
-        categoryId={categoryId}
         columns={columns}
         showPriority
         showSort
-        empty={{ title: 'No tickets here', message: 'Tickets in this category will show up here.' }}
+        empty={{ title: 'No tickets here', message: 'Tickets in your category will show up here.' }}
       />
     </div>
   )

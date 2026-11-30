@@ -1,3 +1,4 @@
+using API.DTOs.Attachments;
 using API.Models.Enums;
 
 namespace API.DTOs.Comments;
@@ -10,4 +11,8 @@ public record CommentDto(
     string AuthorName,
     UserRole AuthorRole,
     string Body,
+    // true when this comment is the reason the customer gave for re-opening the ticket.
+    bool IsReopenReason,
+    // The comment's images, with signed URLs. Body may be "" when this is not empty.
+    IReadOnlyList<AttachmentDto> Attachments,
     DateTime CreatedAt);

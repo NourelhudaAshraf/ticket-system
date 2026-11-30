@@ -1,8 +1,8 @@
 using System.Text.RegularExpressions;
-using API.Data;
 using API.DTOs.Common;
 using API.DTOs.Users;
 using API.Helpers.Auth;
+using API.Infrastructure.Data;
 using API.Models.Entities;
 using API.Models.Enums;
 using API.Services.Common;
@@ -25,39 +25,38 @@ public class UserService(
 
     private DateTime UtcNow => time.GetUtcNow().UtcDateTime;
 
-    // All agents sorted by name, each with their non-deleted categories. With categoryId, only the
-    // agents of that category. Used by the reassign dialog and the category default-agent picker.
+    // All agents sorted by name, each with their category's name and whether they are its default
+    // agent. With categoryId, only that category's agents. Used by the reassign dialog and the
+    // category default-agent picker.
     public async Task<IReadOnlyList<AgentDto>> ListAgentsAsync(string? categoryId = null,
         CancellationToken cancellationToken = default)
     {
         var filter = Builders<User>.Filter.Eq(u => u.Role, UserRole.Agent);
         if (!string.IsNullOrEmpty(categoryId))
         {
-            filter &= Builders<User>.Filter.AnyEq(u => u.CategoryIds, categoryId);
+            filter &= Builders<User>.Filter.Eq(u => u.CategoryId, categoryId);
         }
 
         var agents = await db.Users
             .Find(filter)
             .SortBy(u => u.Name)
-            .Project(u => new { u.Id, u.Name, u.CategoryIds })
+            .Project(u => new { u.Id, u.Name, u.CategoryId })
             .ToListAsync(cancellationToken);
 
-        // One query for every category any agent is in; deleted ones are left out of the pickers.
-        var categoryIds = agents.SelectMany(a => a.CategoryIds).Distinct().ToList();
+        // One query for every category in the list; a deleted one counts as no category.
+        var categoryIds = agents.Where(a => a.CategoryId != null).Select(a => a.CategoryId!).Distinct().ToList();
         var categories = await db.Categories
             .Find(c => categoryIds.Contains(c.Id) && !c.IsDeleted)
-            .SortBy(c => c.NameNormalized)
-            .Project(c => new { c.Id, c.Name })
+            .Project(c => new { c.Id, c.Name, c.DefaultAgentId })
             .ToListAsync(cancellationToken);
+        var byId = categories.ToDictionary(c => c.Id);
 
         return agents
-            .Select(a => new AgentDto(
-                a.Id,
-                a.Name,
-                categories
-                    .Where(c => a.CategoryIds.Contains(c.Id))
-                    .Select(c => new AgentDto.CategoryRef(c.Id, c.Name))
-                    .ToList()))
+            .Select(a =>
+            {
+                var category = a.CategoryId is not null ? byId.GetValueOrDefault(a.CategoryId) : null;
+                return new AgentDto(a.Id, a.Name, category?.Id, category?.Name, category?.DefaultAgentId == a.Id);
+            })
             .ToList();
     }
 
@@ -103,7 +102,7 @@ public class UserService(
     public async Task<UserDto> CreateAsync(CreateUserRequest request, CancellationToken cancellationToken = default)
     {
         var role = request.Role!.Value;
-        var categoryIds = await CheckCategoriesAsync(role, request.CategoryIds, cancellationToken);
+        var categoryId = await CheckCategoryAsync(role, request.CategoryId, cancellationToken);
         var email = request.Email.Trim().ToLowerInvariant();
 
         if (await db.Users.Find(u => u.Email == email).AnyAsync(cancellationToken))
@@ -118,7 +117,7 @@ public class UserService(
             Name = request.Name.Trim(),
             Email = email,
             Role = role,
-            CategoryIds = categoryIds,
+            CategoryId = categoryId,
             PasswordHash = null,
             // Setting the password through the link proves the inbox, which also verifies the email.
             EmailVerified = false,
@@ -142,15 +141,15 @@ public class UserService(
         return UserDto.From(user);
     }
 
-    // Edits name, role, and categories. Guards: an admin can't remove their own Admin role (so there
+    // Edits name, role, and category. Guards: an admin can't remove their own Admin role (so there
     // is always someone who can manage users), and a category's default agent can't stop being an
-    // agent or leave that category (choose another default agent for the category first).
+    // agent or move to another category (choose another default agent for the category first).
     public async Task<UserDto> UpdateAsync(CurrentUserInfo admin, string id, UpdateUserRequest request,
         CancellationToken cancellationToken = default)
     {
         var user = await FindAsync(id, cancellationToken);
         var role = request.Role!.Value;
-        var categoryIds = await CheckCategoriesAsync(role, request.CategoryIds, cancellationToken);
+        var categoryId = await CheckCategoryAsync(role, request.CategoryId, cancellationToken);
 
         if (user.Id == admin.UserId && role != UserRole.Admin)
         {
@@ -161,7 +160,7 @@ public class UserService(
             .Find(c => c.DefaultAgentId == user.Id && !c.IsDeleted)
             .Project(c => c.Id)
             .ToListAsync(cancellationToken);
-        if (defaultFor.Any(categoryId => role != UserRole.Agent || !categoryIds.Contains(categoryId)))
+        if (defaultFor.Any(id => role != UserRole.Agent || categoryId != id))
         {
             throw AppException.AgentIsDefault();
         }
@@ -171,7 +170,7 @@ public class UserService(
             Builders<User>.Update
                 .Set(u => u.Name, request.Name.Trim())
                 .Set(u => u.Role, role)
-                .Set(u => u.CategoryIds, categoryIds)
+                .Set(u => u.CategoryId, categoryId)
                 .Set(u => u.UpdatedAt, UtcNow),
             new FindOneAndUpdateOptions<User> { ReturnDocument = ReturnDocument.After },
             cancellationToken);
@@ -191,30 +190,30 @@ public class UserService(
             ?? throw AppException.NotFound();
     }
 
-    // Only agents have categories (zero or more); for customers and admins the list MUST be empty.
-    // Every id must be an existing, non-deleted category. Returns the cleaned, de-duplicated list.
-    private async Task<List<string>> CheckCategoriesAsync(UserRole role, IReadOnlyList<string>? requested,
-        CancellationToken cancellationToken)
+    // FR-146: an agent belongs to exactly one existing, non-deleted category; other roles to none
+    // (whatever was sent is ignored). Returns the id to store.
+    // One exception keeps a new system usable: while no category exists yet, an agent may be saved
+    // without one, because a category needs an agent as its default agent. Creating that category
+    // with them as default agent then moves them into it.
+    private async Task<string?> CheckCategoryAsync(UserRole role, string? requested, CancellationToken cancellationToken)
     {
-        var ids = (requested ?? []).Where(id => !string.IsNullOrWhiteSpace(id)).Distinct().ToList();
-        if (ids.Count == 0)
-        {
-            return ids;
-        }
-
         if (role != UserRole.Agent)
         {
-            throw AppException.Validation("categoryIds", "Only agents can belong to categories.");
+            return null;
         }
 
-        var allValid = ids.All(id => ObjectId.TryParse(id, out _))
-            && await db.Categories.CountDocumentsAsync(c => ids.Contains(c.Id) && !c.IsDeleted,
-                cancellationToken: cancellationToken) == ids.Count;
-        if (!allValid)
+        if (string.IsNullOrWhiteSpace(requested))
         {
-            throw AppException.Validation("categoryIds", "One of the selected categories no longer exists.");
+            var anyCategory = await db.Categories.Find(c => !c.IsDeleted).AnyAsync(cancellationToken);
+            return anyCategory
+                ? throw AppException.Validation("categoryId", "Choose a category for this agent.")
+                : null;
         }
 
-        return ids;
+        var exists = ObjectId.TryParse(requested, out _)
+            && await db.Categories.Find(c => c.Id == requested && !c.IsDeleted).AnyAsync(cancellationToken);
+        return exists
+            ? requested
+            : throw AppException.Validation("categoryId", "This category no longer exists. Choose another one.");
     }
 }
