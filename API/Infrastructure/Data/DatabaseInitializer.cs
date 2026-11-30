@@ -2,7 +2,7 @@ using API.Models.Entities;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
-namespace API.Data;
+namespace API.Infrastructure.Data;
 
 // Creates every index from data-model.md when the app starts. CreateMany is idempotent: an index
 // that already exists with the same definition is left alone, so running this on every start is
@@ -16,6 +16,9 @@ public class DatabaseInitializer(MongoDbContext db, ILogger<DatabaseInitializer>
         // and drop the old index before the new one is created.
         await ConvertAgentCategoriesAsync(cancellationToken);
         await DropIndexIfExistsAsync(db.Users, "categoryIds_1", cancellationToken);
+
+        // Notifications from before US8 were already emailed the old way; never email them again.
+        await MarkOldNotificationsEmailedAsync(cancellationToken);
 
         // users: sign-in looks up by email (unique), admin lists filter by role, pickers by category.
         var userKeys = Builders<User>.IndexKeys;
@@ -79,7 +82,28 @@ public class DatabaseInitializer(MongoDbContext db, ILogger<DatabaseInitializer>
             new CreateIndexModel<Notification>(notificationKeys
                 .Ascending(n => n.RecipientId)
                 .Ascending(n => n.IsRead)),
+            // US8: the background check's "unread, not emailed, older than the delay" search.
+            new CreateIndexModel<Notification>(notificationKeys
+                .Ascending(n => n.IsRead)
+                .Ascending(n => n.EmailedAt)
+                .Ascending(n => n.CreatedAt)),
         ], cancellationToken);
+    }
+
+    // FR-158: notifications saved before US8 have no "emailedAt" field at all. New ones always store it
+    // (as null until emailed), so "field missing" means "old". Runs on every start; after the first
+    // run it finds nothing.
+    private async Task MarkOldNotificationsEmailedAsync(CancellationToken cancellationToken)
+    {
+        var result = await db.Notifications.UpdateManyAsync(
+            Builders<Notification>.Filter.Exists(n => n.EmailedAt, false),
+            Builders<Notification>.Update.Set(n => n.EmailedAt, DateTime.UtcNow),
+            cancellationToken: cancellationToken);
+
+        if (result.ModifiedCount > 0)
+        {
+            logger.LogInformation("Marked {Count} older notifications as already emailed", result.ModifiedCount);
+        }
     }
 
     // FR-151: users stored before US6 have a "categoryIds" array. Each keeps one category: the one they

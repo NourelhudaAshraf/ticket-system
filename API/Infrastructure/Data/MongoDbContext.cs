@@ -1,10 +1,11 @@
+using API.Infrastructure.Settings;
 using API.Models.Entities;
 using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Conventions;
 using MongoDB.Driver;
 
-namespace API.Data;
+namespace API.Infrastructure.Data;
 
 // The one place that knows the database and collection names. Services receive this class
 // through dependency injection and use its typed collections. Registered as a singleton:

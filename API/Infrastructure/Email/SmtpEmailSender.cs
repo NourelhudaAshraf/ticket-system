@@ -1,10 +1,10 @@
-using API.Services.Settings;
+using API.Infrastructure.Settings;
 using MailKit.Net.Smtp;
 using MailKit.Security;
 using Microsoft.Extensions.Options;
 using MimeKit;
 
-namespace API.Services.Email;
+namespace API.Infrastructure.Email;
 
 // Sends email over SMTP with MailKit (Microsoft recommends it over the old System.Net.Mail client).
 // Each call opens a connection, sends one message, and closes it — simple, and fine for one email

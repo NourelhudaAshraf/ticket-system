@@ -17,7 +17,7 @@ but are exempt from the rule.
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: can run in parallel (different file, no dependency on an unfinished task)
-- **[Story]**: US1 … US5 from [spec.md](spec.md)
+- **[Story]**: US1 … US9 from [spec.md](spec.md)
 - Paths are relative to the repository root (`API/` = back end, `client/` = front end)
 
 ---
@@ -620,7 +620,134 @@ A deleted category's tickets stay visible to their customer, their assigned agen
 - [ ] T101 [P] Add a note under the title of `specs/001-support-ticket-system/spec.md`: "FR-008, FR-015, FR-018, FR-021–FR-023 and FR-028 are changed by `specs/002-reopen-notifications-attachments/spec.md`." Purpose: readers of 001 find the newer rules.
 - [ ] T102 Run `dotnet build` in `API/`: no errors, no new warnings (constitution merge gate).
 - [ ] T103 Run `npm run lint` (includes the no-px check) and `npm run build` in `client/`: both pass.
-- [ ] T104 Walk through [quickstart.md](quickstart.md) S1–S8 end to end with two browsers and real mailboxes, and fix anything that fails.
+- [ ] T104 Walk through [quickstart.md](quickstart.md) S1–S10 end to end with two browsers and real mailboxes, and fix anything that fails. Run it after Phases 11 and 12.
+
+---
+
+## Phase 11: User Story 8 — Email only about updates still unread after an hour (Priority: P2)
+
+**Goal**: No email per event any more. A background check runs every minute; a bell notification still unread 1 hour after it was created is emailed, together with all the user's other unread updates, in one email grouped by ticket. Account emails stay immediate.
+
+**Independent Test**: quickstart S9, with `App:EmailDelayMinutes` set to 1 in development.
+
+**Decision (2026-11-30)**: chosen over a once-a-day email so customers still hear about replies within about an hour. Sending the email is the bell's job now: one rule ("who gets a notification") instead of two tables. The background job is like a `setInterval` started with the server; it creates a fresh DI scope on each run, because the services it calls are scoped (one per request).
+
+```text
+10:00  agent replies         → notification (unread, emailedAt null)
+10:05  agent replies again   → notification (unread, emailedAt null)
+11:00  check: oldest is 60 min old → ONE email with both → emailedAt = 11:00 on both
+       (read in the bell before 11:00 → no email)
+```
+
+- [X] T134 [US8] Update `spec.md`: User Story 8, FR-156–FR-160, FR-120–FR-122 and FR-125 marked as replaced, SC-102, clarifications, edge cases and assumptions (done 2026-11-30).
+- [X] T135 [P] [US8] Update the other documents. **Why:** the code must follow written rules.
+  - `data-model.md`: `notifications` gains `emailedAt` (date, null until emailed) and an index on `{ isRead, emailedAt, createdAt }`; "Who is told about what" says email follows the bell after 1 hour.
+  - `contracts/emails.md`: remove the six ticket emails; add the **Updates** email: subject "You have {n} updates on your tickets" (or "New update on {ticket title}" for one), one summary row per ticket listing its messages, button "Open your tickets" → `{ClientBaseUrl}/tickets` (the ticket's page when there is only one ticket).
+  - `quickstart.md`: add **S9**:
+    1. set `App:EmailDelayMinutes` to 1;
+    2. as an agent, reply to a customer who is signed out;
+    3. within ~2 minutes the customer gets one email;
+    4. reply twice more → one email with both;
+    5. reply, and the customer opens the bell within the minute → no email.
+- [X] T136 [P] [US8] In `API/Services/Settings/AppOptions.cs`, add `public int EmailDelayMinutes { get; set; } = 60;` with a comment ("how long a notification stays unread before it is emailed (FR-156)"). **Why:** a setting, so testing can use 1 minute.
+- [X] T137 [P] [US8] In `API/appsettings.json`, add `"EmailDelayMinutes": 60` to the `App` section. **Why:** shows the setting where people look for it.
+- [X] T138 [P] [US8] In `API/Models/Entities/Notification.cs`, add `public DateTime? EmailedAt { get; set; }`, commented "null until emailed; set even if the send failed, so it is never emailed twice (FR-158)". **Why:** remembers what was emailed.
+- [X] T139 [US8] In `API/Data/DatabaseInitializer.cs`:
+  - add an index `{ IsRead, EmailedAt, CreatedAt }` to the notification indexes (the job's search);
+  - add `MarkOldNotificationsEmailedAsync`: `UpdateMany` notifications where the `emailedAt` field **does not exist** → set `EmailedAt = now`. New notifications always store the field (as null), so after the first start this finds nothing.
+
+  **Why:** FR-158, and without it the first run would email everyone about old notifications.
+- [X] T140 [US8] In `API/Services/Tickets/TicketEventPublisher.cs`, remove step 3 (`SendEmailsAsync`), the method, and the `EmailService`/`MongoDbContext` dependencies if no longer used; update the class comment (saved bell notification + live push only). **Why:** FR-156; requests also stop waiting for the mail server.
+- [X] T141 [US8] In `API/Services/Email/EmailService.cs`, replace `SendTicketEmailAsync` with `SendUpdatesEmailAsync(User recipient, IReadOnlyList<Notification> notifications)`:
+  - group by `TicketId`; one `EmailCard` summary row per ticket: label = ticket title, value = its messages joined with " · " (oldest first);
+  - subject and button as in `contracts/emails.md` (T135);
+  - remove `StatusMessage`, `Preview`, `PreviewLength` and the `TicketEmailKind` using if unused.
+
+  The existing card template is reused; no new template file. **Why:** FR-157.
+- [X] T142 [US8] Delete `API/Helpers/Email/TicketEmailRecipients.cs` (`TicketEmailKind` and the "who gets which email" table). **Why:** unused after T140–T141; `NotificationRecipients` is the one rule.
+- [X] T143 [US8] In `API/Services/Notifications/NotificationService.cs`, add `SendDueEmailsAsync(CancellationToken)`:
+  1. `due = now - EmailDelayMinutes`; find the distinct `RecipientId`s with `!IsRead && EmailedAt == null && CreatedAt <= due`;
+  2. for each recipient: load the user (name, email); load **all** their `!IsRead && EmailedAt == null` notifications (newer ones too, so they don't get a second email minutes later), oldest first;
+  3. `emailService.SendUpdatesEmailAsync(user, list)` (it logs and swallows failures);
+  4. `UpdateMany` those ids → `EmailedAt = now`;
+  5. log "Emailed {Count} updates to {UserId}".
+
+  Inject `EmailService`, `IOptions<AppOptions>` and `TimeProvider`. **Why:** FR-156–FR-159.
+- [X] T144 [US8] Create `API/Services/Background/TicketBackgroundJob.cs`: a `BackgroundService` using `PeriodicTimer(TimeSpan.FromMinutes(1))`. Each tick:
+  - creates a scope from `IServiceScopeFactory`;
+  - calls `NotificationService.SendDueEmailsAsync`;
+  - catches and logs any exception, so one bad run never stops the loop.
+
+  Run once right at start too, so emails missed while the API was stopped go out (FR-159). **Why:** the work must run without a user request.
+- [X] T145 [US8] In `API/Program.cs`, add `builder.Services.AddHostedService<TicketBackgroundJob>();` next to the other services. **Why:** starts the job with the API.
+- [X] T146 [US8] Run `dotnet build` in `API/` (no errors, no new warnings), then quickstart S9. (Build passed 2026-11-30: 0 errors, 0 warnings; S9 is a manual check.)
+
+**Checkpoint**: quickstart S9 passes; creating, commenting or changing status sends no email at once.
+
+---
+
+## Phase 12: User Story 9 — Resolved tickets close automatically after 7 days (Priority: P2)
+
+**Goal**: Agents stop at Resolved. The customer may re-open for 7 days; after that the same background job closes the ticket, and a Closed ticket can no longer be re-opened.
+
+**Independent Test**: quickstart S10.
+
+**Decision (2026-11-30)**: nobody closes by hand, admins included. The 7 days are a constant (`TicketRules.ReopenDays`). The automatic close is done by a **System** actor, because every event and notification records who did it; its id is an all-zero ObjectId, since notifications store the actor id as an ObjectId. Re-open and auto-close both use the date in their database filter, so at the deadline only one of them can win.
+
+```text
+Resolved (ResolvedAt = Nov 30) ── customer re-opens before Dec 7 ──► Re-opened → … → Resolved (new 7 days)
+          └── Dec 7, check runs ──► Closed (by System) — no re-open any more
+```
+
+- [X] T147 [US9] Update `spec.md`: User Story 9, FR-161–FR-166, FR-102 and FR-104 changed, SC-109, clarifications, edge cases and assumptions (done 2026-11-30).
+- [ ] T148 [P] [US9] Update the other documents. **Why:** the code must follow written rules.
+  - `data-model.md`: the "Ticket lifecycle" diagram (no manual Close; Resolved → Closed automatic after 7 days; re-open from Resolved only) and "Who can do what on a ticket".
+  - `contracts/rest-api.md`:
+    - `TicketPermissionsDto` gains `reopenUntil` (date or null);
+    - `POST /tickets/{id}/status` no longer accepts `Closed`;
+    - `POST /tickets/{id}/reopen` gains `422 reopen_period_ended`.
+  - `quickstart.md`: add **S10**:
+    1. resolve a ticket → the customer sees "You can re-open this ticket until …" and the agent sees no Close;
+    2. in MongoDB Compass set its `resolvedAt` to 8 days ago → within a minute it is Closed, and the customer gets "closed automatically";
+    3. the Closed ticket shows no Re-open button.
+- [ ] T149 [P] [US9] In `API/Services/Common/AppException.cs`, add `ReopenPeriodEnded()`: 422 `reopen_period_ended`, "This ticket can no longer be re-opened. Please submit a new ticket." **Why:** FR-163, a code the dialog can switch on.
+- [ ] T150 [P] [US9] In `API/Services/Common/CurrentUserInfo.cs`, add `public static readonly CurrentUserInfo System = new("000000000000000000000000", "System", UserRole.Admin, null);` with a comment. **Why:** FR-162, an actor for automatic actions.
+- [ ] T151 [P] [US9] In `API/DTOs/Tickets/TicketPermissionsDto.cs`, add `DateTime? ReopenUntil` as the last field (set for the customer on a Resolved ticket, otherwise null) and update the `CanReopen` comment. **Why:** FR-164.
+- [ ] T152 [US9] In `API/Helpers/Tickets/TicketRules.cs`:
+  - `public const int ReopenDays = 7;`
+  - `AllowedNext(Resolved)` → `[]` (FR-161);
+  - `ReopenUntil(Ticket)` → `ResolvedAt + ReopenDays` when Resolved, else null;
+  - `CanReopen(user, ticket, now)`: the customer's own ticket, Resolved, and `now < ReopenUntil`;
+  - `GetPermissions(user, ticket, now)` passes `now` on and fills `ReopenUntil` (the customer only);
+  - update the comments that say "no time limit" and "Closing is always a manual action".
+
+  **Why:** FR-161, FR-163, FR-164; the rules stay in one static place.
+- [ ] T153 [US9] In `API/Helpers/Notifications/NotificationRecipients.cs`, for `StatusChanged`:
+  - to Resolved: "Resolved. Re-open by {ReopenUntil:d MMM} if the problem isn't fixed, or it will close automatically.";
+  - to Closed by `CurrentUserInfo.System`: "Your ticket was closed automatically";
+  - other statuses as today.
+
+  **Why:** FR-162, FR-165; the email reuses these messages (T141).
+- [ ] T154 [US9] In `API/Services/Tickets/TicketService.cs`:
+  - pass `UtcNow` to every `GetPermissions`/`CanReopen` call;
+  - `ChangeStatusAsync`: remove the `Closed` branch (no longer reachable);
+  - `ReopenAsync`:
+    - a Closed ticket, or a Resolved one past `ReopenUntil`, → `ReopenPeriodEnded()`;
+    - the update filter becomes `Status == Resolved && ResolvedAt > now - ReopenDays`;
+    - no match → `ReopenPeriodEnded()` if the deadline passed, otherwise `InvalidTransition([])` (already re-opened);
+  - new `AutoCloseExpiredAsync(CancellationToken)`: find Resolved tickets with `ResolvedAt <= now - ReopenDays`. For each one, `FindOneAndUpdate` with the same filter → `Status = Closed`, `ClosedAt`, `UpdatedAt`. If it matched, log it and publish `StatusChanged` with `CurrentUserInfo.System` and `PreviousStatus: Resolved`.
+
+  **Why:** FR-161–FR-163, FR-166 (`ResolvedAt` is already reset on every Resolve).
+- [ ] T155 [US9] In `API/Infrastructure/Background/TicketBackgroundJob.cs`, also call `TicketService.AutoCloseExpiredAsync` on each tick, **before** `SendDueEmailsAsync` and in its own try/catch. **Why:** FR-162 reuses the job from T144.
+- [ ] T156 [US9] Front end:
+  - `client/src/features/tickets/components/TicketActions.jsx`: remove the `Closed` button entry; when `allowedNextStatuses` is empty on a Resolved ticket, show "Waiting for the customer — closes automatically on {date}" (from `ticket.resolvedAt` + 7 days) instead of an empty row.
+  - `client/src/features/tickets/TicketDetailPage.jsx`:
+    - next to the Re-open button: "You can re-open this ticket until {formatDate(permissions.reopenUntil)}.";
+    - for the customer on a Closed ticket: "This ticket is closed. Please submit a new ticket if you need more help." with a link to `/tickets/new`.
+  - `client/src/features/tickets/components/ReopenDialog.jsx`: on `reopen_period_ended`, toast the message, close the dialog and call `onReopened()`, so the page reloads as Closed.
+- [ ] T157 [US9] Run `dotnet build` in `API/`, and `npm run lint` and `npm run build` in `client/`, then quickstart S10.
+
+**Checkpoint**: quickstart S10 passes; S1 still passes for a ticket within its 7 days.
 
 ---
 
@@ -631,6 +758,9 @@ A deleted category's tickets stay visible to their customer, their assigned agen
 - **Setup (Phase 1)** → **Foundational (Phase 2)** → user stories → **Polish (Phase 10)**.
 - **US6 (P2)**: needs Phase 2 only. Do it before US7, and before T094 (US5) if US5 is not done yet: T094 must then use the single Department select and its message "Choose a department for this agent.".
 - **US7 (P3)**: needs US6 (T115 sets the default-agent rule that restore reuses).
+- **US8 (P2, Phase 11)**: needs US4 (notifications) and US2 (EmailService). Do it before US9: it creates the background job.
+- **US9 (P2, Phase 12)**: needs US8 (T144 job, T141 updates email) and US1 (re-open).
+- **Final checks (T102–T104)** run last, after Phase 12.
 - **US1 (P1)**: needs Phase 2 only.
 - **US2 (P1)**: needs Phase 2. It reads `TicketStatus.Reopened`/`TicketEventKind.Reopened` labels, so do it **after US1** (T010) to avoid editing labels twice.
 - **US3 (P2)**: needs US1 (T021 `ReopenAsync`, T029 `ReopenDialog`), because it adds images to the re-open flow.
@@ -643,17 +773,19 @@ Enums/entities → DTOs → helpers → services → controllers → `Program.cs
 
 ### Files touched by several tasks (always in ID order)
 
-- `API/Services/Tickets/TicketService.cs`: T008, T021, T051, T071
-- `API/Services/Tickets/TicketEventPublisher.cs`: T006, T036, T075
-- `API/Program.cs`: T007, T054, T076
+- `API/Services/Tickets/TicketService.cs`: T008, T021, T051, T071, T154
+- `API/Services/Tickets/TicketEventPublisher.cs`: T006, T036, T075, T140
+- `API/Program.cs`: T007, T054, T076, T145
 - `API/Services/Categories/CategoryService.cs`: T115, T127, T132
-- `API/Services/Common/AppException.cs`: T020, T048, T114, T126
+- `API/Services/Common/AppException.cs`: T020, T048, T114, T126, T149
+- `API/Infrastructure/Background/TicketBackgroundJob.cs`: T144, T155
+- `API/Data/DatabaseInitializer.cs`: T139 (and earlier US6 tasks)
 - `client/src/features/admin/components/CategoryFormModal.jsx`: T095, T119, T129
 - `API/Controllers/CategoriesController.cs`: T128, T132
 - `client/src/api/categories.js`: T129, T133
 - `API/Controllers/TicketsController.cs`: T022, T052
 - `API/Helpers/Tickets/TicketMapper.cs`: T019, T050
-- `client/src/features/tickets/TicketDetailPage.jsx`: T030, T062, T087, T100
+- `client/src/features/tickets/TicketDetailPage.jsx`: T030, T062, T087, T100, T156
 
 ## Parallel Examples
 
@@ -692,6 +824,7 @@ T088 FormErrorSummary   T089 PasswordChecklist   T091–T095 auth/admin forms
 5. **US4** live bell (S4), then demo.
 6. **US5** front-end polish (S5).
 7. **US6** departments (S7), then **US7** restore (S8).
-8. Phase 10 gates, then merge.
+8. **US8** emails for unread updates (S9), then **US9** automatic close (S10).
+9. Phase 10 final checks, then merge.
 
 Each story is usable on its own once its checkpoint passes; later stories only add to earlier ones.

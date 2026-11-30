@@ -78,11 +78,15 @@ One document per recipient per event.
 | `actorName` | string | copied for display |
 | `isRead` | bool | default `false` |
 | `createdAt` | DateTime (UTC) | |
+| `emailedAt` | DateTime (UTC) or null | US8: null until emailed; set even if the send failed, so it is never emailed twice |
 
 **Indexes** (added in `Data/DatabaseInitializer.cs`):
 
 - `{ recipientId: 1, createdAt: -1 }` — bell list and notifications page, newest first.
 - `{ recipientId: 1, isRead: 1 }` — unread count, mark all as read.
+- `{ isRead: 1, emailedAt: 1, createdAt: 1 }` — US8: the background check's search for unread, not yet emailed notifications older than the delay.
+
+**Startup step (FR-158)**: notifications stored before US8 have no `emailedAt` field; `DatabaseInitializer` sets it to the start time, so they are never emailed. New notifications always store the field (as null), so after the first start this finds nothing.
 
 ## Ticket lifecycle (replaces 001 FR-015)
 
@@ -119,17 +123,20 @@ Resolved or Closed.
 
 ## Who is told about what
 
-| Event | Notification (bell) | Email |
-|-------|---------------------|-------|
-| Ticket created | assigned agent | customer ("Ticket received"), assigned agent ("New ticket assigned to you") |
-| Status changed by agent/admin | customer | customer |
-| Re-opened by customer | assigned agent | assigned agent (with reason), customer (confirmation) |
-| Comment by customer | assigned agent | — |
-| Comment by agent/admin | customer | customer (preview ≤ 300 chars) |
-| Reassigned | new assigned agent | new assigned agent |
+| Event | Notification (bell) |
+|-------|---------------------|
+| Ticket created | assigned agent |
+| Status changed by agent/admin | customer |
+| Re-opened by customer | assigned agent |
+| Comment by customer | assigned agent |
+| Comment by agent/admin | customer |
+| Reassigned | new assigned agent |
 
-The actor is never notified, and never emailed except the customer's confirmations on create and re-open.
-Admins are not notified about tickets that are not assigned to them.
+**Email follows the bell (US8)**: a notification still unread `App:EmailDelayMinutes` (60) minutes after it was
+created is emailed to its recipient, together with all their other unread, not yet emailed notifications, in one
+"Updates" email (contracts/emails.md). Read notifications are never emailed.
+
+The actor is never notified or emailed. Admins are not notified about tickets that are not assigned to them.
 
 ## Validation summary
 

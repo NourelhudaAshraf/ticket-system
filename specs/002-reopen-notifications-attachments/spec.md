@@ -19,6 +19,13 @@
 - Q: Should admins get bell notifications for activity on tickets that aren't assigned to them? → A: No; admins are notified only about tickets assigned to them as an agent (Option A).
 - Q: Where should attached images be stored? → A: Cloudinary (project owner's requirement).
 
+### Session 2026-11-30
+
+- Q: Should every ticket event still send its own email right away? → A: No. A ticket email is sent only for a bell notification that is still unread 1 hour after it was created, and all of a user's unread updates go in one email (US8). This replaces the first 2026-11-28 answer about comment emails.
+- Q: What about emails for actions the customer did themselves ("ticket received", "re-open confirmation")? → A: Dropped; they have no bell notification and the customer sees the result on screen.
+- Q: Who closes a ticket? → A: Nobody by hand. A Resolved ticket closes automatically 7 days after it was resolved (US9).
+- Q: How long can a customer re-open? → A: Only while the ticket is Resolved, within those 7 days. A Closed ticket can no longer be re-opened; the customer submits a new ticket. This replaces the first 2026-11-28 answer (no time limit).
+
 ## Changes to the 001 specification
 
 - **FR-015 (status lifecycle)** is replaced by FR-101–FR-106 below: tickets can now be re-opened.
@@ -27,6 +34,7 @@
 - **FR-021–FR-023 and User Story 3 (ticket-update notifications)**, previously removed, are reintroduced as status emails (FR-120–FR-125) and in-app live notifications (FR-130–FR-137).
 - **FR-028 (dashboard)** now also counts the Re-opened status.
 - **FR-016 (reassign)**, **FR-025 (users)** and **FR-026 (categories)** change with FR-146–FR-151: an agent belongs to exactly one category (their department) instead of one or more; reassigning picks an agent and the ticket follows to that agent's category; a category with agents other than its default agent cannot be deleted.
+- **Changes inside this spec (2026-11-30)**: FR-120, FR-120a, FR-121, FR-122 and FR-125 (an email per event, sent right away) are replaced by FR-156–FR-160 (US8: one email for updates still unread after 1 hour). FR-102 and FR-104 change with FR-161–FR-166 (US9): agents no longer close tickets, Resolved tickets close automatically after 7 days, and re-opening is allowed only within those 7 days.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -162,12 +170,50 @@ An admin who creates a category with the name of a deleted one is asked whether 
 
 ---
 
+### User Story 8 - Email only about updates still unread after an hour (Priority: P2)
+
+Instead of one email per ticket event, a user is emailed only about bell notifications they have not read within 1 hour. All of their unread updates go into one email, grouped by ticket. Someone who is using the app sees the bell and gets no email; someone who is away gets one summary instead of many emails.
+
+**Why this priority**: Fewer, more useful emails: less noise for users, fewer emails marked as spam, and fewer sends against the mail provider's limits.
+
+**Independent Test**: [quickstart.md](quickstart.md) S9 (with the delay set to 1 minute).
+
+**Acceptance Scenarios**:
+
+1. **Given** an agent replies to a customer who is away, **When** the notification is still unread 1 hour later, **Then** the customer receives one email listing it, with a link to the ticket.
+2. **Given** three unread notifications for the same user, the oldest created 1 hour ago, **When** the email goes out, **Then** it is one email listing all three, grouped by ticket.
+3. **Given** a notification the user opened (marked read) within the hour, **When** the hour passes, **Then** no email is sent about it.
+4. **Given** a notification that was already emailed, **When** later checks run, **Then** it is never emailed again.
+5. **Given** a customer who submits or re-opens a ticket, **When** they do it, **Then** no confirmation email is sent (they see the result on screen).
+6. **Given** sign-up, invitation or password-reset, **When** it happens, **Then** that email is still sent right away.
+
+---
+
+### User Story 9 - Resolved tickets close automatically after 7 days (Priority: P2)
+
+Agents work a ticket up to Resolved. The customer then has 7 days to re-open it if the problem is not fixed. After 7 days the ticket closes automatically and can no longer be re-opened; a new problem needs a new ticket.
+
+**Why this priority**: Keeps ticket lists clean without agents closing tickets by hand, and gives customers a clear deadline.
+
+**Independent Test**: [quickstart.md](quickstart.md) S10.
+
+**Acceptance Scenarios**:
+
+1. **Given** an agent or admin on an In Progress ticket, **When** they look at the status actions, **Then** they can move it to Resolved; on a Resolved ticket there is no "Close" action.
+2. **Given** a ticket resolved on Nov 30, **When** the customer views it, **Then** they see "You can re-open this ticket until Dec 7" with the Re-open button, and their Resolved notification (and its email) says the same.
+3. **Given** a Resolved ticket whose 7 days have passed, **When** the background check runs, **Then** the ticket becomes Closed and the customer is told "Your ticket was closed automatically".
+4. **Given** a Closed ticket, **When** its customer views it, **Then** there is no Re-open button, only "This ticket is closed. Please submit a new ticket if you need more help."
+5. **Given** a ticket re-opened and resolved again, **When** it is resolved, **Then** a new 7-day period starts.
+6. **Given** a customer who had the page open past the deadline, **When** they submit a re-open, **Then** it is refused with "This ticket can no longer be re-opened. Please submit a new ticket."
+
+---
+
 ### Edge Cases
 
 - A customer tries to re-open a ticket that belongs to someone else → refused.
 - An agent or admin tries to re-open a ticket → not offered; only the ticket's customer re-opens (agents simply continue working on Re-opened tickets).
-- Two re-open attempts arrive at the same moment → only one takes effect; the second is refused because the ticket is no longer Resolved or Closed.
-- A ticket is re-opened several times → allowed every time it is Resolved or Closed; each reason appears in the conversation.
+- Two re-open attempts arrive at the same moment → only one takes effect; the second is refused because the ticket is no longer Resolved.
+- A ticket is re-opened several times → allowed every time it is Resolved and within its 7 days (US9); each reason appears in the conversation.
 - The ticket's assigned agent changes while a notification is in flight → the notification goes to whoever was assigned when the event happened.
 - A user has the app open in several tabs → all tabs update their bell and open ticket page.
 - The live connection drops (network loss) → the app reconnects automatically and refreshes the bell count; nothing is lost because notifications are stored.
@@ -178,6 +224,10 @@ An admin who creates a category with the name of a deleted one is asked whether 
 - An agent's department is deleted (they were its default agent) → they keep their assigned tickets, see no department queue, and show "No department" to admins until moved (FR-147).
 - An admin tries to delete a category that still has other agents → refused until those agents are moved (FR-148).
 - A category's default agent is moved to another department or stops being an agent → refused; another default agent must be chosen first.
+- The API is not running when an email becomes due → it is sent at the next check after the API starts; nothing is lost.
+- Notifications created before US8 → treated as already emailed (they were emailed under the old rule), so nobody gets a flood of old updates.
+- A customer re-opens a ticket in the last seconds of the 7 days while the automatic close runs → only one wins; the other is refused.
+- Resolved tickets older than 7 days when US9 is deployed → closed at the first check. Tickets already Closed stay closed and can no longer be re-opened.
 
 ## Requirements *(mandatory)*
 
@@ -186,9 +236,9 @@ An admin who creates a category with the name of a deleted one is asked whether 
 **Re-open status (replaces follow-up)**
 
 - **FR-101**: System MUST add a ticket status **Re-opened**, so the statuses are Open, In Progress, Resolved, Closed, Re-opened.
-- **FR-102**: The ticket's customer MUST be able to re-open their own ticket when it is Resolved or Closed, with no time limit and no limit on how many times. Agents and admins do not re-open tickets.
+- **FR-102** *(changed by US9)*: The ticket's customer MUST be able to re-open their own ticket while it is Resolved and less than 7 days have passed since it was resolved (FR-163), with no limit on how many times. Closed tickets cannot be re-opened. Agents and admins do not re-open tickets.
 - **FR-103**: Re-opening MUST require a reason (at least 10 and at most 2,000 characters, not just whitespace). The reason MUST be saved as a comment by the customer in the ticket conversation, labelled as the re-open reason, and MAY include image attachments under the same rules as comments.
-- **FR-104**: The allowed transitions MUST be: Open → In Progress; In Progress → Resolved; Resolved → Closed (assigned agent or admin); Resolved → Re-opened and Closed → Re-opened (customer, with reason); Re-opened → In Progress (assigned agent or admin). Any other transition MUST be refused with a message listing the allowed next statuses.
+- **FR-104** *(changed by US9)*: The allowed transitions MUST be: Open → In Progress; In Progress → Resolved; Re-opened → In Progress (assigned agent or admin); Resolved → Re-opened (customer, with reason, within 7 days); Resolved → Closed (automatic only, FR-162). Any other transition MUST be refused with a message listing the allowed next statuses.
 - **FR-105**: A Re-opened ticket MUST stay assigned to the same agent and MUST allow comments from the customer and the assigned agent, like an Open ticket.
 - **FR-106**: The follow-up feature MUST be removed: no "Submit a follow-up ticket" action, no "related ticket" field on the new-ticket form, and no "Follow-up to" link on ticket pages. Resolved and Closed tickets remain read-only except for the re-open action.
 - **FR-107**: Status filters (customer list, agent queue, search) and the admin dashboard counts MUST include Re-opened.
@@ -205,13 +255,10 @@ An admin who creates a category with the name of a deleted one is asked whether 
 
 **Emails**
 
-- **FR-120**: The ticket's customer MUST receive an email when their ticket is created and on every status change (In Progress, Resolved, Closed, Re-opened), and whenever the assigned agent or an admin adds a comment (the email includes a preview of up to 300 characters of the comment text and a link to the ticket).
-- **FR-120a**: Agents MUST NOT receive emails for comments; customer comments reach them through in-app notifications only (FR-130).
-- **FR-121**: The assigned agent MUST receive an email when a ticket is assigned to them (on creation or reassignment) and when one of their tickets is re-opened; the re-open email MUST include the reason.
-- **FR-122**: A user MUST NOT be emailed about an action they performed themselves, except the customer's confirmation emails for ticket creation and re-opening.
+- **FR-120, FR-120a, FR-121, FR-122** *(replaced by FR-156–FR-160, US8)*: previously one email per ticket event, sent right away.
 - **FR-123**: Every email (ticket emails and account emails: verification, password reset, invitation) MUST use one shared card-style design kept as a separate, editable HTML template rather than written inline: header with app name, title, greeting, message, an optional ticket summary (title, status, priority), one action button linking to the relevant page, and a footer. Each email MUST also have a plain-text version.
 - **FR-124**: User-entered text placed in emails (names, ticket titles, re-open reasons) MUST be escaped so it cannot change the email's layout or inject content.
-- **FR-125**: Ticket emails follow the 001 email rule (FR-024): sent right after the change is saved; a failed send MUST be logged and MUST NOT fail the action; no retries.
+- **FR-125** *(replaced by FR-159, US8)*: previously ticket emails were sent right after the change was saved.
 
 **In-app live notifications**
 
@@ -249,20 +296,38 @@ An admin who creates a category with the name of a deleted one is asked whether 
 - **FR-154**: A name used by a category that is not deleted MUST still answer `409 name_taken`. Renaming a category to a deleted category's name also answers `409 name_taken`, because restoring is only offered when creating.
 - **FR-155**: The admin's ticket list MUST let the admin filter by a deleted category too, labelled "(deleted)", so tickets left in it can be found and reassigned. Every other category list (new-ticket form, pickers, agent pages) keeps showing active categories only.
 
+**Emails for unread updates (US8)**
+
+- **FR-156**: Ticket emails MUST be sent only for bell notifications (FR-130): a notification that is still unread **1 hour** after it was created MUST be emailed to its recipient. The delay MUST be a setting (`App:EmailDelayMinutes`, default 60).
+- **FR-157**: When a user has an email due, all of their unread notifications not yet emailed MUST go into **one** email, grouped by ticket (ticket title, each update's message, link to the ticket), with one button to their tickets.
+- **FR-158**: A notification MUST be emailed at most once. A notification marked read before it is due MUST NOT be emailed. Notifications created before this change MUST be treated as already emailed.
+- **FR-159**: Due emails MUST be found by a background check that runs every minute inside the API, independent of any user request. A failed send MUST be logged and MUST NOT be retried (the notification counts as emailed). If the API was stopped, due emails MUST be sent at the first check after it starts.
+- **FR-160**: Account emails (verification, password reset, invitation) MUST still be sent right away. No email MUST be sent for a user's own action, so the former "ticket received" and "re-open confirmation" emails are removed.
+
+**Automatic close after 7 days (US9)**
+
+- **FR-161**: Agents and admins MUST NOT be able to close tickets by hand; their last step is Resolved.
+- **FR-162**: A Resolved ticket MUST be closed automatically once **7 days** have passed since it was resolved (`ResolvedAt`), by the same background check as FR-159 (no person involved; the actor is shown as "System"). The customer MUST receive a bell notification "Your ticket was closed automatically", emailed under FR-156 if unread.
+- **FR-163**: The customer MAY re-open only while the ticket is Resolved and its 7 days have not passed. Re-opening outside that period MUST be refused with `422 reopen_period_ended`, "This ticket can no longer be re-opened. Please submit a new ticket." A re-open and the automatic close at the same moment MUST NOT both succeed.
+- **FR-164**: The ticket's permissions MUST include the re-open deadline (`reopenUntil`), and the ticket page MUST show it to the customer: "You can re-open this ticket until {date}." A Closed ticket MUST show "This ticket is closed. Please submit a new ticket if you need more help." instead of a Re-open button.
+- **FR-165**: The customer's "Resolved" notification, and therefore its email, MUST state the deadline: "Resolved. Re-open by {date} if the problem isn't fixed, or it will close automatically."
+- **FR-166**: Each time a ticket becomes Resolved again (after a re-open), a new 7-day period MUST start.
+
 ### Key Entities *(include if feature involves data)*
 
 - **Ticket** *(changed)*: gains the Re-opened status and a list of description image attachments; loses the related-ticket link.
 - **Comment** *(changed)*: gains a list of image attachments and a flag (or type) marking it as a re-open reason.
 - **Attachment** *(new)*: an image attached to a ticket description or a comment, stored in Cloudinary. Attributes: original file name, type (JPG or PNG), size, Cloudinary reference (public id and URL), uploaded by, uploaded date.
 - **User** *(changed)*: an agent's list of categories becomes a single category (their department), empty only when their department was deleted.
-- **Notification** *(new)*: an in-app message for one user. Attributes: recipient, ticket, ticket title, type (new comment, status changed, re-opened, assigned), short message, actor (who caused it), created date, read flag.
+- **Notification** *(new)*: an in-app message for one user. Attributes: recipient, ticket, ticket title, type (new comment, status changed, re-opened, assigned), short message, actor (who caused it, or "System" for an automatic close), created date, read flag, emailed date (US8; empty until emailed).
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
 - **SC-101**: A customer can re-open a resolved ticket, including writing a reason, in under 1 minute.
-- **SC-102**: 100% of status changes, re-opens, assignments, ticket creations, and agent/admin comments produce the emails listed in FR-120–FR-121 (when the email service is available), and 0 emails are sent to a user about their own action except the creation/re-open confirmations.
+- **SC-102** *(changed by US8)*: 100% of notifications still unread after 1 hour are emailed within the following 2 minutes (while the API and email service are running), each user gets at most one email per check, 0 read notifications are emailed, and 0 notifications are emailed twice.
+- **SC-109**: 100% of Resolved tickets are Closed within 2 minutes after their 7 days end (while the API is running), and 0 tickets are re-opened after their deadline.
 - **SC-103**: Bell counts and open ticket pages reflect a new comment or status change within 5 seconds in at least 95% of cases, with no page refresh.
 - **SC-104**: 100% of non-JPG/PNG files, files over 5 MB, and submissions over 5 images are refused, each with a message that names the file or the limit.
 - **SC-105**: In a usability check, at least 9 of 10 users can fix an invalid form submission on their first retry using only the on-screen message.
@@ -272,13 +337,15 @@ An admin who creates a category with the name of a deleted one is asked whether 
 
 ## Assumptions
 
-- Only the ticket's customer re-opens tickets; both Resolved and Closed tickets can be re-opened, with no time limit and no limit on how many times.
+- Only the ticket's customer re-opens tickets, while the ticket is Resolved and within 7 days of being resolved, with no limit on how many times (changed by US9).
+- The 7-day period is fixed in code (`TicketRules.ReopenDays`); only the email delay is a setting, so it can be shortened for testing. Dates in messages are shown in UTC.
+- The API runs as a single instance, so the background check never runs twice at the same time.
 - A Re-opened ticket returns to its current assigned agent (no automatic reassignment), and the agent moves it to In Progress to continue work.
 - Image limits (5 MB each, 5 per post) are reasonable defaults for screenshots.
 - **Images are uploaded to and stored in Cloudinary** (required by the project owner; its credentials are kept in the API's development user secrets under `Cloudinary:CloudName`, `Cloudinary:ApiKey`, `Cloudinary:ApiSecret`). The app keeps only each image's Cloudinary reference and details (file name, type, size) with the ticket or comment. Images are never served from a location that could execute them.
 - Existing tickets with a related-ticket link keep the stored value harmlessly but it is no longer shown or set; no data migration is required.
 - Notifications are kept indefinitely in this version (no automatic clean-up); only the newest 20 are loaded at first.
 - Admins receive in-app notifications only for tickets assigned to them as agents; they are not notified about every ticket.
-- Comment emails go only to the customer (when an agent or admin comments); agents learn about customer comments through in-app notifications. Every comment triggers its own email (no batching or digest).
+- Ticket emails follow the bell (US8): whoever gets a notification is emailed about it if it stays unread for an hour, grouped into one email per user per check.
 - The app stays deliberately simple (per the project constitution): no email queue or retries, no notification preferences/opt-out, no rate limiting.
 - Validation message wording is improved in the front end; server validation rules themselves do not change except where this spec adds new ones (re-open reason, attachments).

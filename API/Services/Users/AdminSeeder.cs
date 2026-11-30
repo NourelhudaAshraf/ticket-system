@@ -1,4 +1,4 @@
-using API.Data;
+using API.Infrastructure.Data;
 using API.Models.Entities;
 using API.Models.Enums;
 using Microsoft.AspNetCore.Identity;

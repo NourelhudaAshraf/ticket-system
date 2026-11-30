@@ -1,6 +1,7 @@
 using API.DTOs.Attachments;
 using API.DTOs.Comments;
 using API.DTOs.Tickets;
+using API.Infrastructure.Storage;
 using API.Models.Entities;
 using API.Services.Attachments;
 

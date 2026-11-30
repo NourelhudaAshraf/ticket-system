@@ -178,7 +178,15 @@ client/
 
 **Structure Decision**: Same layout as 001: one `API` project with plain folders and the React app in
 `client/`. New files follow the existing area subfolders (namespace matches folder; no `Options`
-namespace, so settings stay in `Services/Settings/`).
+namespace).
+
+**Update (2026-11-30)**: `Services/` holds business logic only. Technical plumbing that talks to outside
+systems moved to a new `Infrastructure/` folder: `Infrastructure/Data/` (MongoDbContext, DatabaseInitializer;
+formerly `Data/`), `Infrastructure/Settings/` (AppOptions, SmtpOptions, CloudinaryOptions, MongoOptions),
+`Infrastructure/Email/` (IEmailSender, SmtpEmailSender), `Infrastructure/Storage/` (IImageStorage,
+CloudinaryImageStorage) and `Infrastructure/Background/` (TicketBackgroundJob). Web-layer plumbing moved from
+`Controllers/Infrastructure/` to `Middleware/` (ApiExceptionHandler) and `Extensions/`
+(ClaimsPrincipalExtensions). Paths in already-completed tasks keep their old wording.
 
 ## Complexity Tracking
 

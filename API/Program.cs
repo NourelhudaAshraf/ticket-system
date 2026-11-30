@@ -1,9 +1,13 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using API.Controllers.Hubs;
-using API.Controllers.Infrastructure;
-using API.Data;
 using API.DTOs.Common;
+using API.Infrastructure.Background;
+using API.Infrastructure.Data;
+using API.Infrastructure.Email;
+using API.Infrastructure.Settings;
+using API.Infrastructure.Storage;
+using API.Middleware;
 using API.Models.Entities;
 using API.Models.Enums;
 using API.Services.Attachments;
@@ -12,7 +16,6 @@ using API.Services.Categories;
 using API.Services.Dashboard;
 using API.Services.Email;
 using API.Services.Notifications;
-using API.Services.Settings;
 using API.Services.Tickets;
 using API.Services.Users;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -66,9 +69,12 @@ builder.Services.AddScoped<AttachmentService>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<CategoryService>();
 builder.Services.AddScoped<TicketService>();
-// Runs emails/notifications after each ticket change; TicketService asks for it in its constructor.
+// Runs notifications after each ticket change; TicketService asks for it in its constructor.
 builder.Services.AddScoped<TicketEventPublisher>();
 builder.Services.AddScoped<NotificationService>();
+// Timer work that runs every minute with no request: emails for unread notifications (US8).
+// Started when the app runs, after the database setup below.
+builder.Services.AddHostedService<TicketBackgroundJob>();
 
 // ---------- Live updates (SignalR) ----------
 // Built into ASP.NET Core (no package). Enums are sent as text ("StatusChanged"), as in the REST API.

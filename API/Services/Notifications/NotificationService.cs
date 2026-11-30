@@ -1,11 +1,14 @@
 using API.Controllers.Hubs;
-using API.Data;
 using API.DTOs.Notifications;
+using API.Infrastructure.Data;
+using API.Infrastructure.Settings;
 using API.Models.Entities;
 using API.Models.Enums;
 using API.Services.Common;
+using API.Services.Email;
 using API.Services.Tickets;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
@@ -15,9 +18,12 @@ namespace API.Services.Notifications;
 // Saving first means nothing is lost when the user is offline or a push fails — the bell reads the
 // database the next time it loads. Every query filters by the caller's id, so users only ever touch
 // their own notifications (constitution Principle II).
+// It also emails notifications nobody read within the delay (US8), called by the background job.
 public class NotificationService(
     MongoDbContext db,
     IHubContext<NotificationHub> hub,
+    EmailService emailService,
+    IOptions<AppOptions> options,
     TimeProvider time,
     ILogger<NotificationService> logger)
 {
@@ -111,6 +117,57 @@ public class NotificationService(
             cancellationToken: cancellationToken);
 
         return await PushUnreadCountAsync(userId, cancellationToken);
+    }
+
+    // US8 (FR-156–FR-159): emails every user who has a notification unread for EmailDelayMinutes.
+    // Each of them gets ONE email with all their unread, not yet emailed notifications — the newer ones
+    // too, so they don't get a second email a few minutes later. Called every minute by
+    // TicketBackgroundJob. Returns how many emails were sent (for the log).
+    public async Task<int> SendDueEmailsAsync(CancellationToken cancellationToken = default)
+    {
+        var now = time.GetUtcNow().UtcDateTime;
+        var due = now.AddMinutes(-options.Value.EmailDelayMinutes);
+        var f = Builders<Notification>.Filter;
+        var waiting = f.And(f.Eq(n => n.IsRead, false), f.Eq(n => n.EmailedAt, null));
+
+        // Who has at least one notification older than the delay? (like SELECT DISTINCT recipientId)
+        var recipientIds = await (await db.Notifications.DistinctAsync(
+                n => n.RecipientId,
+                f.And(waiting, f.Lte(n => n.CreatedAt, due)),
+                cancellationToken: cancellationToken))
+            .ToListAsync(cancellationToken);
+
+        var sent = 0;
+        foreach (var recipientId in recipientIds)
+        {
+            // Only the fields an email needs; password and token hashes are never loaded.
+            var user = await db.Users
+                .Find(u => u.Id == recipientId)
+                .Project(u => new User { Id = u.Id, Name = u.Name, Email = u.Email })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            var items = await db.Notifications
+                .Find(f.And(waiting, f.Eq(n => n.RecipientId, recipientId)))
+                .SortBy(n => n.CreatedAt)
+                .ToListAsync(cancellationToken);
+
+            if (user is not null && items.Count > 0)
+            {
+                // EmailService logs and swallows send failures (no retries, FR-159).
+                await emailService.SendUpdatesEmailAsync(user, items);
+                sent++;
+                logger.LogInformation("Emailed {Count} unread updates to user {UserId}", items.Count, recipientId);
+            }
+
+            // Marked even when the user is missing or the send failed, so nothing is emailed twice (FR-158).
+            var ids = items.Select(n => n.Id).ToList();
+            await db.Notifications.UpdateManyAsync(
+                f.In(n => n.Id, ids),
+                Builders<Notification>.Update.Set(n => n.EmailedAt, now),
+                cancellationToken: cancellationToken);
+        }
+
+        return sent;
     }
 
     // After marking read, tell the user's other open tabs the new count, so every bell agrees.

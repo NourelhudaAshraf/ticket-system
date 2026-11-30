@@ -3,7 +3,7 @@ using API.Models.Enums;
 namespace API.Services.Common;
 
 // The single error type services throw. It carries the HTTP status and a stable "code" from
-// contracts/rest-api.md; Controllers/Infrastructure/ApiExceptionHandler turns it into { code, message }.
+// contracts/rest-api.md; Middleware/ApiExceptionHandler turns it into { code, message }.
 // Services never build HTTP responses themselves — they throw, and one handler formats every error.
 public class AppException(int status, string code, string message, IDictionary<string, object?>? extensions = null)
     : Exception(message)

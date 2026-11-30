@@ -1,6 +1,6 @@
-using API.Controllers.Infrastructure;
 using API.DTOs.Common;
 using API.DTOs.Users;
+using API.Extensions;
 using API.Services.Users;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;

@@ -18,7 +18,7 @@ public class User
     // Required, 1–100 chars.
     public string Name { get; set; } = string.Empty;
 
-    // Stored lower-cased; unique (enforced by a unique index in Data/DatabaseInitializer.cs).
+    // Stored lower-cased; unique (enforced by a unique index in Infrastructure/Data/DatabaseInitializer.cs).
     public string Email { get; set; } = string.Empty;
 
     // Null until an invited user sets a password. Only a salted hash is stored, never the password.

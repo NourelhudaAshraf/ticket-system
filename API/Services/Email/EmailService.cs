@@ -1,20 +1,18 @@
 using API.Helpers.Email;
+using API.Infrastructure.Email;
+using API.Infrastructure.Settings;
 using API.Models.Entities;
-using API.Models.Enums;
-using API.Services.Settings;
 using Microsoft.Extensions.Options;
 
 namespace API.Services.Email;
 
 // Writes every email the app sends (subject, plain text, HTML) and hands it to IEmailSender.
 // All of them share one card design (Services/Email/Templates/card.html, filled by
-// Helpers/Email/EmailTemplate). Emails go out right after the change is saved. A failed send is logged
-// and swallowed: the user's action already succeeded (FR-024, FR-125).
+// Helpers/Email/EmailTemplate). Account emails go out right away; ticket news goes out as one
+// "updates" email for notifications still unread after an hour (US8). A failed send is logged and
+// swallowed: the user's action already succeeded (FR-024, FR-159).
 public class EmailService(IEmailSender sender, IOptions<AppOptions> options, ILogger<EmailService> logger)
 {
-    // How much of a comment the reply email shows before "…" (contracts/emails.md).
-    private const int PreviewLength = 300;
-
     // ---------- Account emails ----------
 
     public Task SendEmailVerificationAsync(User user, string token) =>
@@ -42,81 +40,43 @@ public class EmailService(IEmailSender sender, IOptions<AppOptions> options, ILo
             buttonText: "Set your password",
             note: "This link is valid for 72 hours.");
 
-    // ---------- Ticket emails (FR-120, FR-121) ----------
+    // ---------- Updates email (US8, FR-156–FR-158) ----------
 
-    // One method for all six ticket emails; `kind` picks the wording. `text` is the comment body
-    // (TicketReply) or the re-open reason (TicketReopened / TicketReopenConfirmation).
-    public Task SendTicketEmailAsync(TicketEmailKind kind, User recipient, Ticket ticket, string categoryName,
-        string actorName, string? text)
+    // One email with all of a user's unread, not yet emailed notifications, grouped by ticket.
+    // The background job picks the notifications; this method only writes the email.
+    // GroupBy works like Object.groupBy in JS: one group per ticket, in the order first seen.
+    public Task SendUpdatesEmailAsync(User recipient, IReadOnlyList<Notification> notifications)
     {
-        var title = ticket.Title;
-        var status = StatusLabel(ticket.Status);
+        var byTicket = notifications
+            .OrderBy(n => n.CreatedAt)
+            .GroupBy(n => n.TicketId)
+            .ToList();
 
-        // Each case returns a tuple: several values at once, like returning [a, b, c] and destructuring.
-        var (subject, headline, message, quote, buttonText) = kind switch
-        {
-            TicketEmailKind.TicketReceived => (
-                $"We received your ticket: {title}",
-                "We received your ticket",
-                "Thanks for contacting support. An agent has been assigned and will get back to you soon.",
-                (string?)null,
-                "View ticket"),
+        var count = notifications.Count;
+        var oneTicket = byTicket.Count == 1 ? byTicket[0].First() : null;
 
-            TicketEmailKind.TicketAssigned => (
-                $"New ticket assigned to you: {title}",
-                "A ticket was assigned to you",
-                "You are now the agent responsible for this ticket.",
-                null,
-                "Open ticket"),
-
-            TicketEmailKind.TicketStatusChanged => (
-                $"Your ticket is now {status}: {title}",
-                $"Your ticket is now {status}",
-                StatusMessage(ticket.Status),
-                null,
-                "View ticket"),
-
-            TicketEmailKind.TicketReopened => (
-                $"Ticket re-opened by {actorName}: {title}",
-                "A ticket was re-opened",
-                $"{actorName} re-opened this ticket. Their reason:",
-                text,
-                "Open ticket"),
-
-            TicketEmailKind.TicketReopenConfirmation => (
-                $"You re-opened your ticket: {title}",
-                "You re-opened your ticket",
-                "Your ticket is open again and the agent has been told. The reason you gave:",
-                text,
-                "View ticket"),
-
-            TicketEmailKind.TicketReply => (
-                $"New reply on your ticket: {title}",
-                $"{actorName} replied to your ticket",
-                "Here is the start of the reply:",
-                Preview(text),
-                "Read the reply"),
-
-            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown ticket email."),
-        };
+        var subject = oneTicket is not null
+            ? $"New update on {oneTicket.TicketTitle}"
+            : $"You have {count} updates on your tickets";
 
         var card = new EmailCard(
-            Title: headline,
+            Title: count == 1 ? "You have a new update" : $"You have {count} new updates",
             Greeting: $"Hi {recipient.Name},",
-            Message: message,
-            Quote: quote,
-            Summary:
-            [
-                new("Title", title),
-                new("Status", status),
-                new("Priority", ticket.Priority.ToString()),
-                new("Category", categoryName),
-            ],
-            ButtonText: buttonText,
-            ButtonUrl: $"{ClientBaseUrl}/tickets/{Uri.EscapeDataString(ticket.Id)}",
-            Note: null);
+            Message: "Here is what happened on your tickets since you last checked.",
+            Quote: null,
+            // One row per ticket: its title, then its updates joined with " · ".
+            Summary: byTicket
+                .Select(g => new KeyValuePair<string, string>(
+                    g.First().TicketTitle,
+                    string.Join(" · ", g.Select(n => n.Message))))
+                .ToList(),
+            ButtonText: oneTicket is not null ? "Open ticket" : "Open your tickets",
+            ButtonUrl: oneTicket is not null
+                ? $"{ClientBaseUrl}/tickets/{Uri.EscapeDataString(oneTicket.TicketId)}"
+                : $"{ClientBaseUrl}/tickets",
+            Note: "You get this email because these updates were still unread in the app after an hour.");
 
-        return TrySendAsync(recipient, kind.ToString(), subject, EmailTemplate.RenderText(card), EmailTemplate.RenderHtml(card));
+        return TrySendAsync(recipient, "TicketUpdates", subject, EmailTemplate.RenderText(card), EmailTemplate.RenderHtml(card));
     }
 
     // ---------- Helpers ----------
@@ -142,36 +102,6 @@ public class EmailService(IEmailSender sender, IOptions<AppOptions> options, ILo
             Note: note);
 
         return TrySendAsync(user, emailType, subject, EmailTemplate.RenderText(card), EmailTemplate.RenderHtml(card));
-    }
-
-    private static string StatusLabel(TicketStatus status) => status switch
-    {
-        TicketStatus.InProgress => "In Progress",
-        TicketStatus.Reopened => "Re-opened",
-        _ => status.ToString(),
-    };
-
-    private static string StatusMessage(TicketStatus status) => status switch
-    {
-        TicketStatus.InProgress => "An agent has started working on your ticket.",
-        TicketStatus.Resolved =>
-            "Your ticket has been marked as resolved. If the problem is not fixed, you can re-open it from the ticket page.",
-        TicketStatus.Closed =>
-            "Your ticket has been closed. If the problem comes back, you can re-open it from the ticket page.",
-        _ => $"Your ticket's status changed to {StatusLabel(status)}.",
-    };
-
-    // First 300 characters of a comment, cut at a word boundary when possible, with "…" if shortened.
-    private static string? Preview(string? text)
-    {
-        if (string.IsNullOrWhiteSpace(text) || text.Length <= PreviewLength)
-        {
-            return text;
-        }
-
-        var cut = text[..PreviewLength];
-        var lastSpace = cut.LastIndexOf(' ');
-        return (lastSpace > PreviewLength / 2 ? cut[..lastSpace] : cut).TrimEnd() + "…";
     }
 
     // No CancellationToken on purpose: the change is already saved, so the email should still go out

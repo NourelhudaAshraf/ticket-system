@@ -1,7 +1,7 @@
 using System.Security.Claims;
-using API.Controllers.Infrastructure;
 using API.DTOs.Auth;
 using API.DTOs.Users;
+using API.Extensions;
 using API.Models.Entities;
 using API.Services.Auth;
 using Microsoft.AspNetCore.Authentication;

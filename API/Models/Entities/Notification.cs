@@ -39,4 +39,8 @@ public class Notification
     public bool IsRead { get; set; }
 
     public DateTime CreatedAt { get; set; }
+
+    // When this notification was emailed (US8). Null until then. Set even if the send failed, so it
+    // is never emailed twice (FR-158).
+    public DateTime? EmailedAt { get; set; }
 }

@@ -2,7 +2,7 @@ using API.DTOs.Common;
 using API.Services.Common;
 using Microsoft.AspNetCore.Diagnostics;
 
-namespace API.Controllers.Infrastructure;
+namespace API.Middleware;
 
 // Turns any exception that escapes a controller into the standard error body (DTOs/Common/ErrorResponse).
 // Services only throw AppException; this is the one place that decides what the client receives,

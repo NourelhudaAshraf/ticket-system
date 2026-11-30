@@ -1,7 +1,7 @@
-using API.Controllers.Infrastructure;
 using API.DTOs.Comments;
 using API.DTOs.Common;
 using API.DTOs.Tickets;
+using API.Extensions;
 using API.Services.Tickets;
 using Microsoft.AspNetCore.Mvc;
 

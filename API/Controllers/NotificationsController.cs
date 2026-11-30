@@ -1,6 +1,6 @@
 using System.ComponentModel.DataAnnotations;
-using API.Controllers.Infrastructure;
 using API.DTOs.Notifications;
+using API.Extensions;
 using API.Services.Notifications;
 using Microsoft.AspNetCore.Mvc;
 

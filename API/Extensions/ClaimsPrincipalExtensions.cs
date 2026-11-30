@@ -2,7 +2,7 @@ using System.Security.Claims;
 using API.Models.Enums;
 using API.Services.Common;
 
-namespace API.Controllers.Infrastructure;
+namespace API.Extensions;
 
 // Turns the signed-in user's cookie claims (the controller's `User`, like `req.user` in Express)
 // into the plain CurrentUserInfo record that services take. Written as an extension method, so a

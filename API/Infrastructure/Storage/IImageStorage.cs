@@ -1,4 +1,4 @@
-namespace API.Services.Attachments;
+namespace API.Infrastructure.Storage;
 
 // What a stored image gives back: its id in the storage, and its pixel size.
 public record StoredImage(string PublicId, int Width, int Height);

@@ -1,8 +1,9 @@
-using API.Data;
 using API.DTOs.Comments;
 using API.DTOs.Common;
 using API.DTOs.Tickets;
 using API.Helpers.Tickets;
+using API.Infrastructure.Data;
+using API.Infrastructure.Storage;
 using API.Models.Entities;
 using API.Models.Enums;
 using API.Services.Attachments;

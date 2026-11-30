@@ -1,4 +1,4 @@
-namespace API.Services.Settings;
+namespace API.Infrastructure.Settings;
 
 // Settings for storing images on Cloudinary ("Cloudinary" configuration section). In development
 // these come from user secrets (Cloudinary:CloudName, Cloudinary:ApiKey, Cloudinary:ApiSecret) —

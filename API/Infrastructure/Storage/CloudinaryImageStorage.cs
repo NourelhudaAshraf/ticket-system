@@ -1,9 +1,9 @@
-using API.Services.Settings;
+using API.Infrastructure.Settings;
 using CloudinaryDotNet;
 using CloudinaryDotNet.Actions;
 using Microsoft.Extensions.Options;
 
-namespace API.Services.Attachments;
+namespace API.Infrastructure.Storage;
 
 // Stores images on Cloudinary as "authenticated" assets (FR-114, research R21): the plain URL does
 // not work, only a URL signed with our secret. The API builds those signed URLs only in responses

@@ -105,6 +105,19 @@ Check the inboxes after each step (customer and agent addresses must be real mai
 4. Back in Categories, create "billing" again → Restore → "Category “Billing” restored."; it is back in the list (old name), with the chosen default agent, who now works in it; its old tickets show "Billing" and appear in that agent's department page.
 5. Create "Billing" again → "A category with this name already exists." (it is active now).
 
+### S9 — Emails only for unread updates (Story 8)
+
+Set `App:EmailDelayMinutes` to 1 (e.g. `dotnet user-secrets set "App:EmailDelayMinutes" 1` in `API/`) and restart the API.
+
+1. Create a ticket as a customer → no "ticket received" email. Sign the customer out.
+2. As the agent, reply → no email at once; within ~2 minutes the customer gets **one** email "New update on {title}" listing the reply.
+3. As the agent, reply twice quickly, and change the status to In Progress → within ~2 minutes **one** email listing all three under that ticket.
+4. Sign the customer in, keep the app open; as the agent, reply, and the customer opens the bell within the minute → no email.
+5. Restart the API → nothing old is emailed again.
+6. Forgot password still sends its email right away.
+
+Set the delay back (remove the secret) when done.
+
 ### S6 — Regression and gates
 
 - Dashboard shows a Re-opened count; the ticket list status filter offers Re-opened.

@@ -1,4 +1,4 @@
-using API.Controllers.Infrastructure;
+using API.Extensions;
 using API.Services.Tickets;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;

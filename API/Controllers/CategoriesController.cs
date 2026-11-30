@@ -1,5 +1,5 @@
-using API.Controllers.Infrastructure;
 using API.DTOs.Categories;
+using API.Extensions;
 using API.Services.Categories;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;

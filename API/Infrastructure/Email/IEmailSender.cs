@@ -1,4 +1,4 @@
-namespace API.Services.Email;
+namespace API.Infrastructure.Email;
 
 // "Something that can send an email." EmailService depends on this interface, not on MailKit or
 // Gmail, so the delivery method can change by swapping one class in Program.cs.
