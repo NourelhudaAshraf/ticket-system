@@ -1,4 +1,8 @@
+using System.Globalization;
+using API.Helpers.Tickets;
+using API.Models.Entities;
 using API.Models.Enums;
+using API.Services.Common;
 using API.Services.Tickets;
 
 namespace API.Helpers.Notifications;
@@ -31,7 +35,7 @@ public static class NotificationRecipients
                 (customer, NotificationType.Commented, $"{actor.Name} replied to your ticket"),
 
             TicketEventKind.StatusChanged =>
-                (customer, NotificationType.StatusChanged, $"Status changed to {StatusLabel(ticket.Status)}"),
+                (customer, NotificationType.StatusChanged, StatusMessage(ticket, actor)),
 
             TicketEventKind.Reopened =>
                 (agent, NotificationType.Reopened, $"{actor.Name} re-opened a ticket"),
@@ -44,6 +48,17 @@ public static class NotificationRecipients
         // agent changing the status.
         return item is { } found && found.RecipientId != actor.UserId ? found : null;
     }
+
+    // The customer's status message. Resolved tells them the re-open deadline (FR-165); the background
+    // job's close says it happened automatically (FR-162). The updates email reuses this text.
+    private static string StatusMessage(Ticket ticket, CurrentUserInfo actor) => ticket.Status switch
+    {
+        TicketStatus.Resolved when TicketRules.ReopenUntil(ticket) is { } until =>
+            $"Resolved. Re-open by {until.ToString("d MMM", CultureInfo.InvariantCulture)} if the problem isn't fixed, or it will close automatically",
+        TicketStatus.Closed when actor == CurrentUserInfo.System =>
+            "Your ticket was closed automatically",
+        _ => $"Status changed to {StatusLabel(ticket.Status)}",
+    };
 
     private static string StatusLabel(TicketStatus status) => status switch
     {

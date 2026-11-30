@@ -9,7 +9,7 @@ import Textarea from '../../../components/ui/Textarea.jsx'
 import { useToast } from '../../../components/ui/useToast.js'
 import { applyServerErrors, reopenReasonRules } from '../../../utils/validation.js'
 
-// The customer re-opens a Resolved or Closed ticket. A reason is required (10–2,000 characters); it is
+// The customer re-opens a Resolved ticket within its 7 days (US9). A reason is required (10–2,000 characters); it is
 // added to the conversation as their comment, labelled "Re-open reason". After success,
 // onReopened(updatedTicket) lets the page reload.
 export default function ReopenDialog({ ticketId, open, onClose, onReopened }) {
@@ -52,6 +52,13 @@ export default function ReopenDialog({ ticketId, open, onClose, onReopened }) {
       clear()
       onReopened(updated)
     } catch (error) {
+      // The 7 days ended while the dialog was open (US9): the ticket is (about to be) Closed.
+      if (error.code === 'reopen_period_ended') {
+        toast.error(error.message)
+        clear()
+        onReopened()
+        return
+      }
       // Someone (e.g. another tab) re-opened it already, so the page just needs to reload.
       if (error.code === 'invalid_transition') {
         toast.error('This ticket was already re-opened.')

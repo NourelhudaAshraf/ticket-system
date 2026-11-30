@@ -1,5 +1,10 @@
 # Feature Specification: Support Ticket System
 
+> **Changed by 002**: FR-008, FR-015, FR-016, FR-018, FR-021–FR-023, FR-025, FR-026 and FR-028 are changed by
+> [`specs/002-reopen-notifications-attachments/spec.md`](../002-reopen-notifications-attachments/spec.md)
+> (re-open status, image attachments, emails for unread updates, live notifications, one category per agent,
+> automatic close after 7 days).
+
 **Feature Branch**: `001-support-ticket-system`
 
 **Created**: 2026-10-29

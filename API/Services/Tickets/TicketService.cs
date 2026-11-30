@@ -88,7 +88,7 @@ public class TicketService(
         await publisher.PublishAsync(new TicketEvent(TicketEventKind.Created, ticket, user));
 
         var names = await LoadNamesAsync([ticket], [], cancellationToken);
-        return TicketMapper.ToDetail(ticket, [], names, TicketRules.GetPermissions(user, ticket), storage);
+        return TicketMapper.ToDetail(ticket, [], names, TicketRules.GetPermissions(user, ticket, UtcNow), storage);
     }
 
     // One ticket with its conversation. A ticket the user may not see gets 404, not 403,
@@ -100,13 +100,13 @@ public class TicketService(
         return await BuildDetailAsync(user, ticket, cancellationToken);
     }
 
-    // Moves the ticket one step: Open → InProgress → Resolved → Closed, or Reopened → InProgress (FR-104). Only the assigned
+    // Moves the ticket one step: Open → InProgress → Resolved, or Reopened → InProgress (FR-104). Only the assigned
     // agent or an admin may do it; any other step answers 422 with the allowed next status.
     public async Task<TicketDetailDto> ChangeStatusAsync(CurrentUserInfo user, string id, ChangeStatusRequest request,
         CancellationToken cancellationToken = default)
     {
         var ticket = await FindVisibleAsync(user, id, cancellationToken);
-        var permissions = TicketRules.GetPermissions(user, ticket);
+        var permissions = TicketRules.GetPermissions(user, ticket, UtcNow);
 
         if (!permissions.CanChangeStatus)
         {
@@ -119,14 +119,12 @@ public class TicketService(
             throw AppException.InvalidTransition(permissions.AllowedNextStatuses);
         }
 
+        // Each Resolve sets ResolvedAt again, so the 7 days start over after a re-open (FR-166).
+        // Closed is never set here: only AutoCloseExpiredAsync closes tickets (FR-161).
         var update = Builders<Ticket>.Update.Set(t => t.Status, status);
         if (status == TicketStatus.Resolved)
         {
             update = update.Set(t => t.ResolvedAt, UtcNow);
-        }
-        else if (status == TicketStatus.Closed)
-        {
-            update = update.Set(t => t.ClosedAt, UtcNow);
         }
 
         var updated = await UpdateTicketAsync(ticket.Id, update, cancellationToken);
@@ -138,6 +136,47 @@ public class TicketService(
             new TicketEvent(TicketEventKind.StatusChanged, updated, user, PreviousStatus: ticket.Status));
 
         return await BuildDetailAsync(user, updated, cancellationToken);
+    }
+
+    // FR-162: closes every Resolved ticket whose 7 days have passed. Called every minute by the
+    // background job (Infrastructure/Background/TicketBackgroundJob.cs); nobody closes tickets by hand.
+    // Each ticket is closed with the same "Resolved and expired" filter, so a customer re-opening it at
+    // that very moment and this close can't both succeed. The customer is told like any status change,
+    // with CurrentUserInfo.System as the actor. Returns how many tickets were closed (for the log).
+    public async Task<int> AutoCloseExpiredAsync(CancellationToken cancellationToken = default)
+    {
+        var now = UtcNow;
+        var f = Builders<Ticket>.Filter;
+        var expired = f.And(
+            f.Eq(t => t.Status, TicketStatus.Resolved),
+            f.Lte(t => t.ResolvedAt, now.AddDays(-TicketRules.ReopenDays)));
+
+        var ids = await db.Tickets.Find(expired).Project(t => t.Id).ToListAsync(cancellationToken);
+
+        var closed = 0;
+        foreach (var id in ids)
+        {
+            var updated = await db.Tickets.FindOneAndUpdateAsync(
+                f.And(f.Eq(t => t.Id, id), expired),
+                Builders<Ticket>.Update
+                    .Set(t => t.Status, TicketStatus.Closed)
+                    .Set(t => t.ClosedAt, now)
+                    .Set(t => t.UpdatedAt, now),
+                new FindOneAndUpdateOptions<Ticket> { ReturnDocument = ReturnDocument.After },
+                cancellationToken);
+
+            if (updated is null)
+            {
+                continue; // re-opened at the last moment
+            }
+
+            closed++;
+            logger.LogInformation("Ticket {TicketId} closed automatically after {Days} days", id, TicketRules.ReopenDays);
+            await publisher.PublishAsync(new TicketEvent(TicketEventKind.StatusChanged, updated,
+                CurrentUserInfo.System, PreviousStatus: TicketStatus.Resolved));
+        }
+
+        return closed;
     }
 
     // Whether this user may see the ticket — the same rule as GET /tickets/{id}, without loading the
@@ -156,20 +195,29 @@ public class TicketService(
         return await db.Tickets.Find(filter).AnyAsync(cancellationToken);
     }
 
-    // FR-102–FR-105: the customer re-opens their Resolved or Closed ticket with a reason. The reason is
-    // saved as a comment FIRST, then the status changes — so a failure in between never leaves a
-    // Re-opened ticket without a reason; the customer just sees their reason and can try again (R18).
+    // FR-102–FR-105, FR-163: the customer re-opens their Resolved ticket, within its 7 days, with a
+    // reason. The reason is saved as a comment FIRST, then the status changes — so a failure in between
+    // never leaves a Re-opened ticket without a reason; the customer just sees their reason and can try
+    // again (R18).
     public async Task<TicketDetailDto> ReopenAsync(CurrentUserInfo user, string id, ReopenTicketRequest request,
         IReadOnlyList<IFormFile> images, CancellationToken cancellationToken = default)
     {
         var ticket = await FindVisibleAsync(user, id, cancellationToken);
 
-        if (!TicketRules.CanReopen(user, ticket))
+        if (!TicketRules.CanReopen(user, ticket, UtcNow))
         {
-            // Their own ticket in the wrong status (e.g. still Open) is a rule problem (422);
-            // anyone else (an agent, an admin) may not re-open at all (403).
+            // Anyone but the ticket's customer (an agent, an admin) may not re-open at all (403).
             var ownsTicket = user.Role == UserRole.Customer && ticket.CustomerId == user.UserId;
-            throw ownsTicket ? AppException.InvalidTransition([]) : AppException.Forbidden();
+            if (!ownsTicket)
+            {
+                throw AppException.Forbidden();
+            }
+
+            // Their own ticket: Closed or past its 7 days → too late (FR-163); any other status
+            // (e.g. still Open, or already re-opened) → not a valid move.
+            throw ticket.Status is TicketStatus.Closed or TicketStatus.Resolved
+                ? AppException.ReopenPeriodEnded()
+                : AppException.InvalidTransition([]);
         }
 
         // [StringLength] counted spaces too; "          x" must not pass as 10 characters.
@@ -194,13 +242,15 @@ public class TicketService(
         await InsertOrUndoImagesAsync(
             () => db.Comments.InsertOneAsync(comment, cancellationToken: cancellationToken), saved);
 
-        // The filter also requires Resolved/Closed, so if two re-opens arrive at the same moment only
-        // the first one matches; the second finds nothing to update (spec edge case).
+        // The filter also requires "Resolved and still within its 7 days", so if two re-opens arrive at
+        // the same moment only the first one matches, and a re-open racing the automatic close at the
+        // deadline can't win after the ticket was closed (FR-163).
         var f = Builders<Ticket>.Filter;
         var updated = await db.Tickets.FindOneAndUpdateAsync(
             f.And(
                 f.Eq(t => t.Id, ticket.Id),
-                f.In(t => t.Status, [TicketStatus.Resolved, TicketStatus.Closed])),
+                f.Eq(t => t.Status, TicketStatus.Resolved),
+                f.Gt(t => t.ResolvedAt, now.AddDays(-TicketRules.ReopenDays))),
             Builders<Ticket>.Update
                 .Set(t => t.Status, TicketStatus.Reopened)
                 .Set(t => t.ReopenedAt, now)
@@ -210,10 +260,16 @@ public class TicketService(
 
         if (updated is null)
         {
-            // Someone re-opened it first: remove our reason (and its images) so nothing is left orphaned.
+            // Someone re-opened it first, or its 7 days ran out meanwhile (closed already, or about to
+            // be): remove our reason (and its images) so nothing is left orphaned, then say which.
             await db.Comments.DeleteOneAsync(c => c.Id == comment.Id, CancellationToken.None);
             await attachments.DeleteAsync(saved);
-            throw AppException.InvalidTransition([]);
+            var current = await db.Tickets.Find(t => t.Id == ticket.Id)
+                .Project(t => t.Status)
+                .FirstOrDefaultAsync(CancellationToken.None);
+            throw current is TicketStatus.Closed or TicketStatus.Resolved
+                ? AppException.ReopenPeriodEnded()
+                : AppException.InvalidTransition([]);
         }
 
         logger.LogInformation("Ticket {TicketId} re-opened by {UserId}", ticket.Id, user.UserId);
@@ -229,7 +285,7 @@ public class TicketService(
     {
         var ticket = await FindVisibleAsync(user, id, cancellationToken);
 
-        if (!TicketRules.GetPermissions(user, ticket).CanEditPriority)
+        if (!TicketRules.GetPermissions(user, ticket, UtcNow).CanEditPriority)
         {
             throw AppException.Forbidden();
         }
@@ -255,7 +311,7 @@ public class TicketService(
     {
         var ticket = await FindVisibleAsync(user, id, cancellationToken);
 
-        if (!TicketRules.GetPermissions(user, ticket).CanReassign)
+        if (!TicketRules.GetPermissions(user, ticket, UtcNow).CanReassign)
         {
             throw AppException.Forbidden();
         }
@@ -376,7 +432,7 @@ public class TicketService(
         }
 
         // e.g. an agent who sees the ticket through a category but is not assigned to it.
-        if (!TicketRules.GetPermissions(user, ticket).CanComment)
+        if (!TicketRules.GetPermissions(user, ticket, UtcNow).CanComment)
         {
             throw AppException.Forbidden();
         }
@@ -452,7 +508,7 @@ public class TicketService(
             .ToListAsync(cancellationToken);
 
         var names = await LoadNamesAsync([ticket], comments, cancellationToken);
-        return TicketMapper.ToDetail(ticket, comments, names, TicketRules.GetPermissions(user, ticket), storage);
+        return TicketMapper.ToDetail(ticket, comments, names, TicketRules.GetPermissions(user, ticket, UtcNow), storage);
     }
 
     // The ticket if it exists AND the user may see it; otherwise 404 either way.

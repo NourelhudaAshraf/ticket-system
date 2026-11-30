@@ -18,3 +18,7 @@ export function formatRelative(value) {
   if (abs < 7 * 86400) return relative.format(Math.round(seconds / 86400), 'day')
   return new Date(value).toLocaleDateString(undefined, { dateStyle: 'medium' })
 }
+
+// "7 Dec 2026, 14:05" — like formatDateTime, used for deadlines (re-open / automatic close).
+export const formatDeadline = (value) =>
+  value ? new Date(value).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'

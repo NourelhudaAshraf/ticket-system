@@ -73,8 +73,9 @@ public class TicketsController(TicketService ticketService) : ControllerBase
         return Ok(await ticketService.AssignAsync(User.ToCurrentUser(), id, request, cancellationToken));
     }
 
-    // The customer re-opens a Resolved/Closed ticket with a reason and optional images.
-    // 422 invalid_transition when the ticket is not Resolved/Closed; 403 for anyone but its customer.
+    // The customer re-opens a Resolved ticket, within its 7 days, with a reason and optional images.
+    // 422 invalid_transition when the ticket is not Resolved; 422 reopen_period_ended when it is Closed
+    // or its 7 days have passed; 403 for anyone but its customer.
     [HttpPost("{id}/reopen")]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(MaxUploadBytes)]

@@ -1,4 +1,5 @@
 using API.Services.Notifications;
+using API.Services.Tickets;
 
 namespace API.Infrastructure.Background;
 
@@ -6,7 +7,11 @@ namespace API.Infrastructure.Background;
 // setInterval (or node-cron job) when an Express server boots: ASP.NET Core calls ExecuteAsync once
 // at startup and stops it (through stoppingToken) when the app shuts down.
 //
-// Every minute it emails notifications that stayed unread too long (US8).
+// Every minute it:
+//   1. closes Resolved tickets whose 7 days have passed (US9), then
+//   2. emails notifications that stayed unread too long (US8).
+// Closing first means the "closed automatically" notification exists before the email step looks.
+// Each step has its own try/catch, so a failure in one never stops the other.
 //
 // A BackgroundService lives for the whole app (a singleton), but the services it calls are "scoped"
 // (one per request). So each run creates its own small scope, like a fake request, and asks it for
@@ -33,10 +38,20 @@ public class TicketBackgroundJob(IServiceScopeFactory scopes, ILogger<TicketBack
     {
         using var scope = scopes.CreateScope();
 
+        await RunStepAsync("closing expired tickets", stoppingToken, () =>
+            scope.ServiceProvider.GetRequiredService<TicketService>().AutoCloseExpiredAsync(stoppingToken));
+
+        await RunStepAsync("sending unread-update emails", stoppingToken, () =>
+            scope.ServiceProvider.GetRequiredService<NotificationService>().SendDueEmailsAsync(stoppingToken));
+    }
+
+    // Runs one step and turns any exception into a log entry. Func<Task<int>> is "a function returning a
+    // promise of a number" — like passing `async () => count` in JS.
+    private async Task RunStepAsync(string step, CancellationToken stoppingToken, Func<Task<int>> action)
+    {
         try
         {
-            var notifications = scope.ServiceProvider.GetRequiredService<NotificationService>();
-            await notifications.SendDueEmailsAsync(stoppingToken);
+            await action();
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -46,7 +61,7 @@ public class TicketBackgroundJob(IServiceScopeFactory scopes, ILogger<TicketBack
         {
             // Logged and swallowed: one failed run (e.g. the database is briefly unreachable) must not
             // stop the loop; the next minute tries again.
-            logger.LogError(ex, "Background job: sending unread-update emails failed");
+            logger.LogError(ex, "Background job: {Step} failed", step);
         }
     }
 }

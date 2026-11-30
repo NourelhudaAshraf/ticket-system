@@ -40,6 +40,11 @@ public class AppException(int status, string code, string message, IDictionary<s
             // As text ("Resolved"), so the JSON matches how enums appear everywhere else in the API.
             new Dictionary<string, object?> { ["allowedNext"] = allowedNext.Select(s => s.ToString()).ToList() });
 
+    // FR-163: the ticket is Closed, or its 7 days to re-open have passed.
+    public static AppException ReopenPeriodEnded() =>
+        new(StatusCodes.Status422UnprocessableEntity, "reopen_period_ended",
+            "This ticket can no longer be re-opened. Please submit a new ticket.");
+
     public static AppException TicketReadOnly() =>
         new(StatusCodes.Status422UnprocessableEntity, "ticket_read_only",
             "Resolved and closed tickets cannot be commented on. Re-open the ticket to continue.");

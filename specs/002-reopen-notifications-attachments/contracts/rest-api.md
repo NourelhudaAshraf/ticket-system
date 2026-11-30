@@ -11,10 +11,11 @@ apply (base path `/api/v1`, cookie auth, `{ code, message, errors? }` errors, pa
 |------|--------|------|--------|
 | 400 | `validation_failed` | now also for images: `errors.images: ["photo.gif is not allowed. Only JPG and PNG images can be attached.", ...]` and for the re-open reason: `errors.reason` | extended |
 | 413 | `request_too_large` | the whole upload is bigger than 30 MB | new |
-| 422 | `invalid_transition` | also when re-opening a ticket that is not Resolved/Closed (e.g. a second simultaneous re-open) | extended |
+| 422 | `invalid_transition` | also when re-opening a ticket that is not Resolved (e.g. a second simultaneous re-open) | extended |
 | 422 | `ticket_read_only` | message changes to "Resolved and closed tickets cannot be commented on. Re-open the ticket to continue." | changed |
 | 503 | `upload_failed` | image storage was unavailable; nothing was saved, try again | new |
 | 422 | `category_has_agents` | deleting a category that still has agents other than its default agent (US6) | new |
+| 422 | `reopen_period_ended` | re-opening a Closed ticket, or a Resolved one whose 7 days have passed (US9): "This ticket can no longer be re-opened. Please submit a new ticket." | new |
 
 ## Shared shapes
 
@@ -38,14 +39,18 @@ Adds `attachments: AttachmentDto[]` and `isReopenReason: boolean`. `body` may be
 - adds `attachments: AttachmentDto[]` (description images) and `reopenedAt: string | null`;
 - removes `relatedTicketId`;
 - `status` may be `"Reopened"`;
-- `permissions` adds `canReopen: boolean`.
+- `permissions` adds `canReopen: boolean` and `reopenUntil` (US9).
 
 ### `TicketPermissionsDto` (changed)
 
 ```json
 { "canView": true, "canComment": false, "canChangeStatus": false, "allowedNextStatuses": [],
-  "canEditPriority": false, "canReassign": false, "canReopen": true }
+  "canEditPriority": false, "canReassign": false, "canReopen": true,
+  "reopenUntil": "2026-12-07T10:15:00Z" }
 ```
+
+`reopenUntil` (US9): for the ticket's customer on a Resolved ticket, `resolvedAt` + 7 days — the last moment
+the ticket can be re-opened and when it closes automatically. `null` otherwise.
 
 ## Ticket endpoints
 
@@ -75,7 +80,8 @@ Adds `attachments: AttachmentDto[]` and `isReopenReason: boolean`. `body` may be
 
 ### `POST /tickets/{id}/reopen` — re-open (new)
 
-Customer who owns the ticket only. Ticket must be `Resolved` or `Closed`.
+Customer who owns the ticket only. Ticket must be `Resolved`, and less than 7 days must have passed since
+`resolvedAt` (US9).
 
 | Part | Type | Rules |
 |------|------|-------|
@@ -84,12 +90,16 @@ Customer who owns the ticket only. Ticket must be `Resolved` or `Closed`.
 
 → `200` `TicketDetailDto` (status `Reopened`, the reason as the newest comment with
 `isReopenReason: true`). Errors: `400` (reason/images), `403` (not the customer), `404`, `413`,
-`422 invalid_transition` (not Resolved/Closed), `503 upload_failed`.
+`422 invalid_transition` (not Resolved, e.g. already re-opened), `422 reopen_period_ended` (Closed, or the
+7 days have passed), `503 upload_failed`.
 
 ### `POST /tickets/{id}/status` (changed rules only)
 
 `Reopened → InProgress` is now allowed for the assigned agent or an admin. `Reopened` itself can **not**
 be set here (use `/reopen`) → `422 invalid_transition`.
+
+US9: `Closed` can no longer be set here either; `Resolved` has no next status (`allowedNext: []`). Resolved
+tickets are closed automatically 7 days after `resolvedAt` by the API's background job.
 
 ### `GET /tickets` (changed values only)
 
@@ -99,31 +109,31 @@ be set here (use `/reopen`) → `422 invalid_transition`.
 
 `byStatus` includes `Reopened`.
 
-## One department per agent (US6)
+## One category per agent (US6)
 
 ### `POST /tickets/{id}/assign` (changed)
 
-Body is `{ "agentId": "..." }` only. The ticket's category becomes the agent's department. `422 agent_not_eligible` when the user is not an agent, has no department, or their department is deleted.
+Body is `{ "agentId": "..." }` only. The ticket's category becomes the agent's category. `422 agent_not_eligible` when the user is not an agent, has no category, or their category is deleted.
 
 ### `GET /tickets?scope=category` (changed rules)
 
-Lists the agent's own department. A `categoryId` that is not their department is 403; an agent with no department gets an empty page.
+Lists the agent's own category. A `categoryId` that is not their category is 403; an agent with no category gets an empty page.
 
 ### Users (`/admin/users`) (changed)
 
-- `CreateUserRequest` / `UpdateUserRequest`: `categoryIds: string[]` becomes `categoryId: string | null`. Required for agents (`400 validation_failed`, `errors.categoryId: ["Choose a department for this agent."]`); ignored (stored as `null`) for other roles.
+- `CreateUserRequest` / `UpdateUserRequest`: `categoryIds: string[]` becomes `categoryId: string | null`. Required for agents (`400 validation_failed`, `errors.categoryId: ["Choose a category for this agent."]`); ignored (stored as `null`) for other roles.
 - `UserDto`: `categoryIds` becomes `categoryId: string | null`.
-- A category's default agent cannot change department or role: `422 agent_is_default`.
+- A category's default agent cannot change category or role: `422 agent_is_default`.
 
 ### `GET /agents?categoryId=` (changed shape)
 
-`AgentDto` = `{ id, name, categoryId: string | null, categoryName: string | null, isDefaultAgent: boolean }`. With `categoryId`, only that department's agents.
+`AgentDto` = `{ id, name, categoryId: string | null, categoryName: string | null, isDefaultAgent: boolean }`. With `categoryId`, only that category's agents.
 
 ### Categories (changed rules)
 
-- `POST /categories`: the default agent must have no department, or not be the default agent of their current one (`422 agent_is_default`); they move into the new category.
+- `POST /categories`: the default agent must have no category, or not be the default agent of their current one (`422 agent_is_default`); they move into the new category.
 - `PUT /categories/{id}`: the default agent must already be in this category (`422 agent_not_eligible`).
-- `DELETE /categories/{id}`: `422 category_has_agents` while agents other than the default agent belong to it; on success the default agent is left with no department.
+- `DELETE /categories/{id}`: `422 category_has_agents` while agents other than the default agent belong to it; on success the default agent is left with no category.
 
 ## Restoring a deleted category (US7)
 
@@ -141,7 +151,7 @@ A name used by a category that is not deleted still answers `409 name_taken`.
 
 ### `POST /categories/{id}/restore` (new, admin)
 
-Body: `{ "defaultAgentId": "..." }` (required). Brings the deleted category back with its old id and name and its tickets; the default agent must meet the create rule (no department, or not the default agent of their current one) and moves into it.
+Body: `{ "defaultAgentId": "..." }` (required). Brings the deleted category back with its old id and name and its tickets; the default agent must meet the create rule (no category, or not the default agent of their current one) and moves into it.
 
 → `200` `CategoryDto`. Errors: `400 validation_failed` (missing agent), `404 not_found` (no such category, or it is not deleted), `422 agent_not_eligible` (not an agent), `422 agent_is_default` (they lead another category).
 

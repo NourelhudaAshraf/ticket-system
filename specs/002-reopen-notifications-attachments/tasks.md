@@ -617,10 +617,21 @@ A deleted category's tickets stay visible to their customer, their assigned agen
 
 ### Final checks
 
-- [ ] T101 [P] Add a note under the title of `specs/001-support-ticket-system/spec.md`: "FR-008, FR-015, FR-018, FR-021–FR-023 and FR-028 are changed by `specs/002-reopen-notifications-attachments/spec.md`." Purpose: readers of 001 find the newer rules.
-- [ ] T102 Run `dotnet build` in `API/`: no errors, no new warnings (constitution merge gate).
-- [ ] T103 Run `npm run lint` (includes the no-px check) and `npm run build` in `client/`: both pass.
+- [X] T101 [P] Add a note under the title of `specs/001-support-ticket-system/spec.md`: "FR-008, FR-015, FR-018, FR-021–FR-023 and FR-028 are changed by `specs/002-reopen-notifications-attachments/spec.md`." Purpose: readers of 001 find the newer rules.
+- [X] T102 Run `dotnet build` in `API/`: no errors, no new warnings (constitution merge gate).
+- [X] T103 Run `npm run lint` (includes the no-px check) and `npm run build` in `client/`: both pass.
 - [ ] T104 Walk through [quickstart.md](quickstart.md) S1–S10 end to end with two browsers and real mailboxes, and fix anything that fails. Run it after Phases 11 and 12.
+
+### Future improvements (noted 2026-11-30, not planned — for the presentation)
+
+- **Run the automatic close hourly instead of every minute.** Emails need the every-minute check (the 1-hour delay should be accurate), but closing tickets doesn't: the re-open deadline is already exact, because `CanReopen` checks the time on every request; the job only decides how soon the status shows "Closed" afterwards. Plan:
+  1. add an index `{ status, resolvedAt }` on tickets — today no ticket index starts with `status`, so each check reads every ticket;
+  2. in `TicketBackgroundJob`, run the close step only when an hour has passed since the last one (still once at startup);
+  3. update FR-162 / SC-109 and quickstart S10 ("within the hour"), and the customer's message for the short gap after the deadline.
+
+  Hourly is how Zendesk runs its automations. Once a day was also considered, but rejected for now: a ticket could show "closing shortly" for up to a day, and it needs a chosen time zone plus catch-up logic when the API was off at that hour.
+- **Several API servers.** The background job assumes one running copy of the API. With two or more, each copy runs the job, and the same email could go out twice. Fix then: claim notifications with one atomic update before sending, or run the job on one server only (or move to Hangfire/Quartz.NET).
+- **Production email provider.** Move from Gmail SMTP (≈500 emails/day, not meant for apps) to Amazon SES, Brevo or Resend. Only the SMTP settings in user-secrets change; `SmtpEmailSender` stays the same.
 
 ---
 
@@ -700,7 +711,7 @@ Resolved (ResolvedAt = Nov 30) ── customer re-opens before Dec 7 ──► R
 ```
 
 - [X] T147 [US9] Update `spec.md`: User Story 9, FR-161–FR-166, FR-102 and FR-104 changed, SC-109, clarifications, edge cases and assumptions (done 2026-11-30).
-- [ ] T148 [P] [US9] Update the other documents. **Why:** the code must follow written rules.
+- [X] T148 [P] [US9] Update the other documents. **Why:** the code must follow written rules.
   - `data-model.md`: the "Ticket lifecycle" diagram (no manual Close; Resolved → Closed automatic after 7 days; re-open from Resolved only) and "Who can do what on a ticket".
   - `contracts/rest-api.md`:
     - `TicketPermissionsDto` gains `reopenUntil` (date or null);
@@ -710,10 +721,10 @@ Resolved (ResolvedAt = Nov 30) ── customer re-opens before Dec 7 ──► R
     1. resolve a ticket → the customer sees "You can re-open this ticket until …" and the agent sees no Close;
     2. in MongoDB Compass set its `resolvedAt` to 8 days ago → within a minute it is Closed, and the customer gets "closed automatically";
     3. the Closed ticket shows no Re-open button.
-- [ ] T149 [P] [US9] In `API/Services/Common/AppException.cs`, add `ReopenPeriodEnded()`: 422 `reopen_period_ended`, "This ticket can no longer be re-opened. Please submit a new ticket." **Why:** FR-163, a code the dialog can switch on.
-- [ ] T150 [P] [US9] In `API/Services/Common/CurrentUserInfo.cs`, add `public static readonly CurrentUserInfo System = new("000000000000000000000000", "System", UserRole.Admin, null);` with a comment. **Why:** FR-162, an actor for automatic actions.
-- [ ] T151 [P] [US9] In `API/DTOs/Tickets/TicketPermissionsDto.cs`, add `DateTime? ReopenUntil` as the last field (set for the customer on a Resolved ticket, otherwise null) and update the `CanReopen` comment. **Why:** FR-164.
-- [ ] T152 [US9] In `API/Helpers/Tickets/TicketRules.cs`:
+- [X] T149 [P] [US9] In `API/Services/Common/AppException.cs`, add `ReopenPeriodEnded()`: 422 `reopen_period_ended`, "This ticket can no longer be re-opened. Please submit a new ticket." **Why:** FR-163, a code the dialog can switch on.
+- [X] T150 [P] [US9] In `API/Services/Common/CurrentUserInfo.cs`, add `public static readonly CurrentUserInfo System = new("000000000000000000000000", "System", UserRole.Admin, null);` with a comment. **Why:** FR-162, an actor for automatic actions.
+- [X] T151 [P] [US9] In `API/DTOs/Tickets/TicketPermissionsDto.cs`, add `DateTime? ReopenUntil` as the last field (set for the customer on a Resolved ticket, otherwise null) and update the `CanReopen` comment. **Why:** FR-164.
+- [X] T152 [US9] In `API/Helpers/Tickets/TicketRules.cs`:
   - `public const int ReopenDays = 7;`
   - `AllowedNext(Resolved)` → `[]` (FR-161);
   - `ReopenUntil(Ticket)` → `ResolvedAt + ReopenDays` when Resolved, else null;
@@ -722,13 +733,13 @@ Resolved (ResolvedAt = Nov 30) ── customer re-opens before Dec 7 ──► R
   - update the comments that say "no time limit" and "Closing is always a manual action".
 
   **Why:** FR-161, FR-163, FR-164; the rules stay in one static place.
-- [ ] T153 [US9] In `API/Helpers/Notifications/NotificationRecipients.cs`, for `StatusChanged`:
+- [X] T153 [US9] In `API/Helpers/Notifications/NotificationRecipients.cs`, for `StatusChanged`:
   - to Resolved: "Resolved. Re-open by {ReopenUntil:d MMM} if the problem isn't fixed, or it will close automatically.";
   - to Closed by `CurrentUserInfo.System`: "Your ticket was closed automatically";
   - other statuses as today.
 
   **Why:** FR-162, FR-165; the email reuses these messages (T141).
-- [ ] T154 [US9] In `API/Services/Tickets/TicketService.cs`:
+- [X] T154 [US9] In `API/Services/Tickets/TicketService.cs`:
   - pass `UtcNow` to every `GetPermissions`/`CanReopen` call;
   - `ChangeStatusAsync`: remove the `Closed` branch (no longer reachable);
   - `ReopenAsync`:
@@ -738,14 +749,14 @@ Resolved (ResolvedAt = Nov 30) ── customer re-opens before Dec 7 ──► R
   - new `AutoCloseExpiredAsync(CancellationToken)`: find Resolved tickets with `ResolvedAt <= now - ReopenDays`. For each one, `FindOneAndUpdate` with the same filter → `Status = Closed`, `ClosedAt`, `UpdatedAt`. If it matched, log it and publish `StatusChanged` with `CurrentUserInfo.System` and `PreviousStatus: Resolved`.
 
   **Why:** FR-161–FR-163, FR-166 (`ResolvedAt` is already reset on every Resolve).
-- [ ] T155 [US9] In `API/Infrastructure/Background/TicketBackgroundJob.cs`, also call `TicketService.AutoCloseExpiredAsync` on each tick, **before** `SendDueEmailsAsync` and in its own try/catch. **Why:** FR-162 reuses the job from T144.
-- [ ] T156 [US9] Front end:
+- [X] T155 [US9] In `API/Infrastructure/Background/TicketBackgroundJob.cs`, also call `TicketService.AutoCloseExpiredAsync` on each tick, **before** `SendDueEmailsAsync` and in its own try/catch. **Why:** FR-162 reuses the job from T144.
+- [X] T156 [US9] Front end:
   - `client/src/features/tickets/components/TicketActions.jsx`: remove the `Closed` button entry; when `allowedNextStatuses` is empty on a Resolved ticket, show "Waiting for the customer — closes automatically on {date}" (from `ticket.resolvedAt` + 7 days) instead of an empty row.
   - `client/src/features/tickets/TicketDetailPage.jsx`:
     - next to the Re-open button: "You can re-open this ticket until {formatDate(permissions.reopenUntil)}.";
     - for the customer on a Closed ticket: "This ticket is closed. Please submit a new ticket if you need more help." with a link to `/tickets/new`.
   - `client/src/features/tickets/components/ReopenDialog.jsx`: on `reopen_period_ended`, toast the message, close the dialog and call `onReopened()`, so the page reloads as Closed.
-- [ ] T157 [US9] Run `dotnet build` in `API/`, and `npm run lint` and `npm run build` in `client/`, then quickstart S10.
+- [X] T157 [US9] Run `dotnet build` in `API/`, and `npm run lint` and `npm run build` in `client/`, then quickstart S10. (All passed 2026-11-30; S10 is a manual check.)
 
 **Checkpoint**: quickstart S10 passes; S1 still passes for a ticket within its 7 days.
 

@@ -4,10 +4,12 @@ import { getTicket } from '../../api/tickets.js'
 import { useAuth } from '../../auth/useAuth.js'
 import Button from '../../components/ui/Button.jsx'
 import ImageGallery from '../../components/ui/ImageGallery.jsx'
+import LinkButton from '../../components/ui/LinkButton.jsx'
 import Skeleton from '../../components/ui/Skeleton.jsx'
 import { useToast } from '../../components/ui/useToast.js'
 import { useApi } from '../../hooks/useApi.js'
-import { formatDateTime } from '../../utils/format.js'
+import { formatDateTime, formatDeadline } from '../../utils/format.js'
+import { autoCloseDate } from '../../utils/ticketDates.js'
 import NotFoundPage from '../common/NotFoundPage.jsx'
 import CommentForm from './components/CommentForm.jsx'
 import Conversation from './components/Conversation.jsx'
@@ -71,16 +73,16 @@ export default function TicketDetailPage() {
           <CommentForm ticketId={ticket.id} onAdded={reload} />
         ) : readOnly ? (
           <div className="mt-6 flex flex-col gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 md:flex-row md:items-center md:justify-between">
-            <p className="text-sm text-slate-600">
-              This ticket is {ticket.status === 'Resolved' ? 'resolved' : 'closed'}.
-              {ticket.permissions.canReopen
-                ? ' If the problem is not fixed, you can re-open it.'
-                : ' The customer can re-open it if the problem is not fixed.'}
-            </p>
+            <p className="text-sm text-slate-600">{readOnlyMessage(ticket, user.role === 'Customer')}</p>
             {ticket.permissions.canReopen && (
               <Button onClick={() => setReopenOpen(true)} className="shrink-0">
                 Re-open ticket
               </Button>
+            )}
+            {user.role === 'Customer' && ticket.status === 'Closed' && (
+              <LinkButton to="/tickets/new" variant="secondary" className="shrink-0">
+                New ticket
+              </LinkButton>
             )}
           </div>
         ) : null}
@@ -117,6 +119,22 @@ export default function TicketDetailPage() {
       </div>
     </div>
   )
+}
+
+// The note under a Resolved or Closed ticket (US9). A Resolved ticket waits 7 days for the customer,
+// then closes automatically; a Closed ticket can't be re-opened any more.
+function readOnlyMessage(ticket, isCustomer) {
+  if (ticket.status === 'Closed') {
+    return isCustomer
+      ? 'This ticket is closed. Please submit a new ticket if you need more help.'
+      : 'This ticket is closed.'
+  }
+  if (ticket.permissions.canReopen) {
+    return `This ticket is resolved. If the problem is not fixed, you can re-open it until ${formatDeadline(ticket.permissions.reopenUntil)}.`
+  }
+  return isCustomer
+    ? 'This ticket is resolved and will close automatically shortly.'
+    : `This ticket is resolved. The customer can re-open it until ${formatDeadline(autoCloseDate(ticket))}; after that it closes automatically.`
 }
 
 function Detail({ label, children }) {

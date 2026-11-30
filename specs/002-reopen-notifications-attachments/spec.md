@@ -33,14 +33,14 @@
 - **FR-008 (attachments)**, previously removed, is reintroduced in a narrower form: images only (FR-110–FR-116).
 - **FR-021–FR-023 and User Story 3 (ticket-update notifications)**, previously removed, are reintroduced as status emails (FR-120–FR-125) and in-app live notifications (FR-130–FR-137).
 - **FR-028 (dashboard)** now also counts the Re-opened status.
-- **FR-016 (reassign)**, **FR-025 (users)** and **FR-026 (categories)** change with FR-146–FR-151: an agent belongs to exactly one category (their department) instead of one or more; reassigning picks an agent and the ticket follows to that agent's category; a category with agents other than its default agent cannot be deleted.
+- **FR-016 (reassign)**, **FR-025 (users)** and **FR-026 (categories)** change with FR-146–FR-151: an agent belongs to exactly one category instead of one or more; reassigning picks an agent and the ticket follows to that agent's category; a category with agents other than its default agent cannot be deleted.
 - **Changes inside this spec (2026-11-30)**: FR-120, FR-120a, FR-121, FR-122 and FR-125 (an email per event, sent right away) are replaced by FR-156–FR-160 (US8: one email for updates still unread after 1 hour). FR-102 and FR-104 change with FR-161–FR-166 (US9): agents no longer close tickets, Resolved tickets close automatically after 7 days, and re-opening is allowed only within those 7 days.
 
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Customer re-opens a ticket with a reason (Priority: P1)
 
-A customer whose ticket was marked Resolved (or Closed) finds the problem is back or was not really fixed. Instead of creating a separate follow-up ticket, they re-open the original ticket. To do so they must write a comment explaining why. The ticket returns to the assigned agent's queue with status Re-opened, and the reason appears in the conversation.
+A customer whose ticket was marked Resolved finds the problem is back or was not really fixed. Instead of creating a separate follow-up ticket, they re-open the original ticket. To do so they must write a comment explaining why. The ticket returns to the assigned agent's queue with status Re-opened, and the reason appears in the conversation.
 
 **Why this priority**: It replaces the existing follow-up flow, which is being deleted. Without it, customers would have no way to continue a resolved issue.
 
@@ -49,15 +49,17 @@ A customer whose ticket was marked Resolved (or Closed) finds the problem is bac
 **Acceptance Scenarios**:
 
 1. **Given** a customer viewing their own Resolved ticket, **When** they choose "Re-open ticket", enter a reason, and confirm, **Then** the ticket status becomes Re-opened and the reason is added to the conversation as their comment, marked as the re-open reason.
-2. **Given** a customer viewing their own Closed ticket, **When** they re-open it with a reason, **Then** the ticket becomes Re-opened in the same way.
+2. *(Changed by US9)* **Given** a customer viewing their own Closed ticket, **When** they look for a way to re-open it, **Then** none is offered; a Closed ticket is final (FR-163).
 3. **Given** a customer trying to re-open a ticket, **When** they leave the reason empty or only whitespace, **Then** re-opening is refused and the message explains that a reason of at least 10 characters is required.
-4. **Given** a Re-opened ticket, **When** the assigned agent opens it, **Then** they can comment and move it to In Progress, and from there continue the normal lifecycle (In Progress → Resolved → Closed).
+4. **Given** a Re-opened ticket, **When** the assigned agent opens it, **Then** they can comment and move it to In Progress, and from there continue the normal lifecycle (In Progress → Resolved, then Closed automatically after 7 days).
 5. **Given** a Resolved or Closed ticket, **When** anyone views it, **Then** there is no "Submit a follow-up ticket" option anywhere, and no "Follow-up to" link is shown.
 6. **Given** a ticket that is Open, In Progress, or already Re-opened, **When** the customer views it, **Then** no re-open option is offered.
 
 ---
 
 ### User Story 2 - Status and assignment emails (Priority: P1)
+
+> **Changed by US8 (2026-11-30)**: scenarios 1–4a below describe the original per-event emails, which were replaced. Ticket emails are now one "updates" email for bell notifications still unread after 1 hour (FR-156–FR-160); the "Ticket received" and re-open confirmation emails no longer exist. Scenarios 5 and 6 still apply.
 
 Customers and agents get an email whenever something important happens to a ticket: it is created, its status changes (Open, In Progress, Resolved, Closed, Re-opened), it is assigned to a new agent, or (for customers) the agent replies. Every email uses one consistent, branded card-style design.
 
@@ -135,9 +137,9 @@ Users see validation messages that tell them exactly what is wrong and how to fi
 
 ---
 
-### User Story 6 - One department per agent (Priority: P2)
+### User Story 6 - One category per agent (Priority: P2)
 
-Every agent works in exactly one category, like a department. Admins choose that category when inviting or editing an agent, an agent's queue of category tickets is simply their department's tickets, and reassigning a ticket means picking an agent — the ticket moves to that agent's department.
+Every agent works in exactly one category, like a department. Admins choose that category when inviting or editing an agent, an agent's queue of category tickets is simply their category's tickets, and reassigning a ticket means picking an agent — the ticket moves to that agent's category.
 
 **Why this priority**: Matches how support teams are organised and removes the confusion of agents spread over several categories.
 
@@ -145,11 +147,11 @@ Every agent works in exactly one category, like a department. Admins choose that
 
 **Acceptance Scenarios**:
 
-1. **Given** an admin inviting or editing an agent, **When** they save, **Then** exactly one category must be chosen ("Choose a department for this agent.").
+1. **Given** an admin inviting or editing an agent, **When** they save, **Then** exactly one category must be chosen ("Choose a category for this agent.").
 2. **Given** an agent stored with several categories before this change, **When** the app starts, **Then** they keep one: the category they are default agent of, otherwise the first.
 3. **Given** a category that still has agents other than its default agent, **When** the admin deletes it, **Then** the delete is refused with "Move this category's agents to another category first."
-4. **Given** a category whose only agent is its default agent, **When** the admin deletes it, **Then** it is deleted and that agent is left with no department; they see only tickets assigned to them until an admin gives them one.
-5. **Given** an agent or admin reassigning a ticket, **When** they pick an agent, **Then** the ticket's category becomes that agent's department.
+4. **Given** a category whose only agent is its default agent, **When** the admin deletes it, **Then** it is deleted and that agent is left with no category; they see only tickets assigned to them until an admin gives them one.
+5. **Given** an agent or admin reassigning a ticket, **When** they pick an agent, **Then** the ticket's category becomes that agent's category.
 
 ---
 
@@ -221,9 +223,9 @@ Agents work a ticket up to Resolved. The customer then has 7 days to re-open it 
 - A file has a .jpg name but is not actually an image → refused.
 - Email sending fails or is slow → the user's action still succeeds immediately; failure is logged.
 - Tickets created before this change that have a "related ticket" link → the link is simply no longer shown.
-- An agent's department is deleted (they were its default agent) → they keep their assigned tickets, see no department queue, and show "No department" to admins until moved (FR-147).
+- An agent's category is deleted (they were its default agent) → they keep their assigned tickets, see no category queue, and show "No category" to admins until moved (FR-147).
 - An admin tries to delete a category that still has other agents → refused until those agents are moved (FR-148).
-- A category's default agent is moved to another department or stops being an agent → refused; another default agent must be chosen first.
+- A category's default agent is moved to another category or stops being an agent → refused; another default agent must be chosen first.
 - The API is not running when an email becomes due → it is sent at the next check after the API starts; nothing is lost.
 - Notifications created before US8 → treated as already emailed (they were emailed under the old rule), so nobody gets a flood of old updates.
 - A customer re-opens a ticket in the last seconds of the 7 days while the automatic close runs → only one wins; the other is refused.
@@ -280,13 +282,13 @@ Agents work a ticket up to Resolved. The customer then has 7 days to re-open it 
 - **FR-144**: The conversation MUST show each comment's author name, role badge, timestamp, text (keeping line breaks), and image thumbnails; the viewer's own comments MUST be visually distinguished; re-open reasons MUST carry a "Re-open reason" label.
 - **FR-145**: The comment box title MUST replace "Reply" with "Add a comment" for customers and "Reply to customer" for agents and admins.
 
-**One department per agent (US6)**
+**One category per agent (US6)**
 
-- **FR-146**: Every agent MUST belong to exactly one category (their department); customers and admins belong to none. Exception for a new system: while no category exists, an agent may be invited without one, because a category needs an existing agent as its default agent; creating that category with them as default agent moves them into it.
-- **FR-147**: An agent with no department (only possible after their department was deleted) MUST see only tickets assigned to them until an admin gives them one.
-- **FR-148**: Deleting a category MUST be refused (`422 category_has_agents`) while agents other than its default agent belong to it. When it is deleted, its default agent is left with no department.
-- **FR-149**: An existing category's default agent MUST belong to it. A new or restored category's default agent MAY be an agent with no department, or one who is not the default agent of their current department; they move into the new category.
-- **FR-150**: Reassigning a ticket MUST mean choosing an agent; the ticket's category becomes that agent's department. Agents with no department cannot be chosen.
+- **FR-146**: Every agent MUST belong to exactly one category; customers and admins belong to none. Exception for a new system: while no category exists, an agent may be invited without one, because a category needs an existing agent as its default agent; creating that category with them as default agent moves them into it.
+- **FR-147**: An agent with no category (only possible after their category was deleted) MUST see only tickets assigned to them until an admin gives them one.
+- **FR-148**: Deleting a category MUST be refused (`422 category_has_agents`) while agents other than its default agent belong to it. When it is deleted, its default agent is left with no category.
+- **FR-149**: An existing category's default agent MUST belong to it. A new or restored category's default agent MAY be an agent with no category, or one who is not the default agent of their current category; they move into the new category.
+- **FR-150**: Reassigning a ticket MUST mean choosing an agent; the ticket's category becomes that agent's category. Agents with no category cannot be chosen.
 - **FR-151**: On startup, an agent stored with several categories MUST keep one: the one they are default agent of, otherwise the first.
 
 **Restoring a deleted category (US7)**
@@ -318,7 +320,7 @@ Agents work a ticket up to Resolved. The customer then has 7 days to re-open it 
 - **Ticket** *(changed)*: gains the Re-opened status and a list of description image attachments; loses the related-ticket link.
 - **Comment** *(changed)*: gains a list of image attachments and a flag (or type) marking it as a re-open reason.
 - **Attachment** *(new)*: an image attached to a ticket description or a comment, stored in Cloudinary. Attributes: original file name, type (JPG or PNG), size, Cloudinary reference (public id and URL), uploaded by, uploaded date.
-- **User** *(changed)*: an agent's list of categories becomes a single category (their department), empty only when their department was deleted.
+- **User** *(changed)*: an agent's list of categories becomes a single category, empty only when their category was deleted.
 - **Notification** *(new)*: an in-app message for one user. Attributes: recipient, ticket, ticket title, type (new comment, status changed, re-opened, assigned), short message, actor (who caused it, or "System" for an automatic close), created date, read flag, emailed date (US8; empty until emailed).
 
 ## Success Criteria *(mandatory)*

@@ -28,7 +28,7 @@ export const createTicket = ({ title, description, categoryId, priority, images 
 export const addComment = (ticketId, { body, images = [] }) =>
   client.post(`/tickets/${ticketId}/comments`, toFormData({ body }, images)).then((r) => r.data)
 
-// The customer re-opens a Resolved/Closed ticket with a reason (and optional images) → the updated
+// The customer re-opens a Resolved ticket (within its 7 days) with a reason (and optional images) → the updated
 // ticket. Sent as multipart FormData; axios sets the Content-Type with its boundary on its own.
 export const reopenTicket = (ticketId, { reason, images = [] }) =>
   client.post(`/tickets/${ticketId}/reopen`, toFormData({ reason }, images)).then((r) => r.data)

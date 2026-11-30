@@ -56,7 +56,7 @@ The URL is **not** stored: a signed URL is generated per response for users who 
 | Change | Field | Rules |
 |--------|-------|-------|
 | removed | `categoryIds: ObjectId[]` | replaced by the single field below |
-| added | `categoryId: ObjectId \| null` | the agent's department (FR-146). Always `null` for customers and admins; `null` for an agent only after their department was deleted (FR-147). Index: `categoryId` (replaces the `categoryIds` index). |
+| added | `categoryId: ObjectId \| null` | the agent's category (FR-146). Always `null` for customers and admins; `null` for an agent only after their category was deleted (FR-147). Index: `categoryId` (replaces the `categoryIds` index). |
 
 **Startup conversion (FR-151)**: `DatabaseInitializer` finds user documents that still have `categoryIds`, keeps the category the user is the (not deleted) default agent of, otherwise the first id, writes it to `categoryId`, removes `categoryIds`, and logs each conversion. It runs on every start but only touches documents that still have the old field.
 
@@ -91,35 +91,37 @@ One document per recipient per event.
 ## Ticket lifecycle (replaces 001 FR-015)
 
 ```text
-           agent/admin          agent/admin          agent/admin
-  Open ───────────────► InProgress ─────────► Resolved ─────────► Closed
-                            ▲                    │                   │
-                            │ agent/admin        │ customer          │ customer
-                            │                    ▼ (+ reason)        ▼ (+ reason)
-                            └──────────────── Reopened ◄─────────────┘
+           agent/admin          agent/admin          automatic, 7 days after resolvedAt (US9)
+  Open ───────────────► InProgress ─────────► Resolved ──────────────────────────► Closed (final)
+                            ▲                    │
+                            │ agent/admin        │ customer, within the 7 days
+                            │                    ▼ (+ reason)
+                            └──────────────── Reopened
 ```
 
 | From | To | Who | Extra |
 |------|----|-----|-------|
 | Open | InProgress | assigned agent or admin | |
 | InProgress | Resolved | assigned agent or admin | sets `resolvedAt` |
-| Resolved | Closed | assigned agent or admin | sets `closedAt` |
-| Resolved | Reopened | the ticket's customer | reason comment required; sets `reopenedAt` |
-| Closed | Reopened | the ticket's customer | reason comment required; sets `reopenedAt` |
+| Resolved | Closed | **automatic only** (background job, actor "System"), once 7 days have passed since `resolvedAt` (US9) | sets `closedAt` |
+| Resolved | Reopened | the ticket's customer, before `resolvedAt` + 7 days | reason comment required; sets `reopenedAt` |
 | Reopened | InProgress | assigned agent or admin | |
 
-Everything else → `422 invalid_transition` with `allowedNext`.
+Everything else → `422 invalid_transition` with `allowedNext`; a re-open after the 7 days or of a Closed ticket →
+`422 reopen_period_ended`. Every time a ticket becomes Resolved, `resolvedAt` is set again, so a new 7-day period
+starts (FR-166).
 
 ## Who can do what on a ticket (changes only)
 
-`TicketPermissionsDto` gains **`canReopen`**: `true` when the user is the ticket's customer and the status is
-Resolved or Closed.
+`TicketPermissionsDto` gains **`canReopen`**: `true` when the user is the ticket's customer, the status is
+Resolved, and the 7 days since `resolvedAt` have not passed (US9); and **`reopenUntil`**: that deadline (customer
+only, Resolved only).
 
 | Action | Open | InProgress | Resolved | Closed | Reopened |
 |--------|------|-----------|----------|--------|----------|
 | Comment (customer, assigned agent, admin) | ✅ | ✅ | ❌ | ❌ | ✅ |
-| Re-open (customer) | ❌ | ❌ | ✅ | ✅ | ❌ |
-| Change status (assigned agent, admin) | → InProgress | → Resolved | → Closed | — | → InProgress |
+| Re-open (customer) | ❌ | ❌ | ✅ within 7 days | ❌ | ❌ |
+| Change status (assigned agent, admin) | → InProgress | → Resolved | — (closes automatically) | — | → InProgress |
 
 ## Who is told about what
 

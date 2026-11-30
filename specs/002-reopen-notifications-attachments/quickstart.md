@@ -36,7 +36,7 @@ Manual checks (no automated tests in v1). Run every scenario before merging.
 3. Click it, enter `bad` → the form shows "Tell us why you are re-opening the ticket (at least 10 characters)." and does not submit.
 4. Enter a real reason and attach one PNG → status badge shows **Re-opened**; the reason is the newest message, labelled "Re-open reason", with its image.
 5. As the agent: the ticket is in "My queue" with status Re-opened, the comment box is available, and the status menu offers only **In Progress**.
-6. Move it In Progress → Resolved → Closed; as the customer re-open it again from Closed → works.
+6. Move it In Progress → Resolved; as the customer re-open it again → works (within the 7 days; a Closed ticket can no longer be re-opened, see S10).
 7. Open `/tickets/new` → no related-ticket field or banner.
 8. Send `POST /tickets/{id}/reopen` from Swagger as the agent → `403`. For an Open ticket as the customer → `422 invalid_transition`.
 
@@ -88,13 +88,13 @@ Check the inboxes after each step (customer and agent addresses must be real mai
 4. A ticket with no comments shows **no** "Conversation" section; one with comments shows author, role badge, time, images; your own messages look different; the re-open reason is labelled.
 5. The comment box title reads "Add a comment" (customer) and "Reply to customer" (agent/admin).
 
-### S7 — One department per agent (Story 6)
+### S7 — One category per agent (Story 6)
 
 1. Before updating, give an agent two categories. Start the API: the log shows the agent converted, and in Atlas their user document has `categoryId` and no `categoryIds`.
-2. Admin → Users → edit that agent: one **Department** select, required; move them to another category and save. The users list shows the new department.
+2. Admin → Users → edit that agent: one **Category** select, required; move them to another category and save. The users list shows the new category.
 3. Admin → Categories → delete a category that still has another agent besides its default agent → refused with "Move this category’s agents to another category first."
-4. Move that other agent away, then delete the category → it succeeds; its default agent shows "No department" and, signed in, sees only tickets assigned to them and an empty department queue.
-5. As an agent, reassign a ticket to an agent in another department → the ticket's category changes to that agent's department.
+4. Move that other agent away, then delete the category → it succeeds; its default agent shows "No category" and, signed in, sees only tickets assigned to them and an empty category queue.
+5. As an agent, reassign a ticket to an agent in another category → the ticket's category changes to that agent's category.
 
 ### S8 — Restore a deleted category (Story 7)
 
@@ -102,7 +102,7 @@ Check the inboxes after each step (customer and agent addresses must be real mai
 2. New category "billing" with any available default agent → the form shows "A deleted category with this name already exists. Do you want to restore it?" with Restore / Cancel; the categories list is unchanged.
 3. Cancel → the panel closes, nothing is saved, the name can be changed.
    Admin → All tickets → Category filter offers "Billing (deleted)" after the active categories; choosing it lists Billing's old tickets (FR-155). The new-ticket form does **not** offer it.
-4. Back in Categories, create "billing" again → Restore → "Category “Billing” restored."; it is back in the list (old name), with the chosen default agent, who now works in it; its old tickets show "Billing" and appear in that agent's department page.
+4. Back in Categories, create "billing" again → Restore → "Category “Billing” restored."; it is back in the list (old name), with the chosen default agent, who now works in it; its old tickets show "Billing" and appear in that agent's category page.
 5. Create "Billing" again → "A category with this name already exists." (it is active now).
 
 ### S9 — Emails only for unread updates (Story 8)
@@ -117,6 +117,15 @@ Set `App:EmailDelayMinutes` to 1 (e.g. `dotnet user-secrets set "App:EmailDelayM
 6. Forgot password still sends its email right away.
 
 Set the delay back (remove the secret) when done.
+
+### S10 — Automatic close after 7 days (Story 9)
+
+1. As the agent, move a ticket to Resolved → the status actions show "Waiting for the customer — closes automatically on {date}"; there is no Close button.
+2. As its customer, open the ticket → "You can re-open this ticket until {date}" next to the Re-open button. The bell says "Resolved. Re-open by {date} if the problem isn't fixed, or it will close automatically."
+3. In MongoDB Compass, set that ticket's `resolvedAt` to 8 days ago. Within about a minute it becomes **Closed** (no page refresh needed if it is open), and the customer gets "Your ticket was closed automatically".
+4. The Closed ticket shows "This ticket is closed. Please submit a new ticket if you need more help." and no Re-open button.
+5. Resolve another ticket, open the Re-open dialog as the customer, then set `resolvedAt` to 8 days ago and wait a minute; submit → "This ticket can no longer be re-opened. Please submit a new ticket.", and the page shows it as Closed.
+6. Re-open a ticket within its 7 days (S1), let the agent resolve it again → a new deadline 7 days from now.
 
 ### S6 — Regression and gates
 

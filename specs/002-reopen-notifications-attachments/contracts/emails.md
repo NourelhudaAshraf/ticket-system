@@ -41,6 +41,8 @@ TicketReopenConfirmation, TicketReply) were removed on 2026-11-30.
 - Summary: one row per ticket, oldest first — label = ticket title, value = that ticket's notification messages
   (e.g. "Sara replied to your ticket · Status changed to Resolved"), joined with " · ".
 - It contains every unread, not yet emailed notification of the recipient at that moment.
+- US9: the Resolved update reads "Resolved. Re-open by {date} if the problem isn't fixed, or it will close
+  automatically.", and an automatic close reads "Your ticket was closed automatically".
 
 Failures are logged with the email key and recipient id only (never the body), and never fail the
 user's action.
