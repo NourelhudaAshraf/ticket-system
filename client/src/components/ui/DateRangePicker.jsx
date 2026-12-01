@@ -239,7 +239,7 @@ export default function DateRangePicker({ label, from = '', to = '', onChange, a
                   type="button"
                   onClick={() => setMonth((m) => addMonths(m, -1))}
                   aria-label="Previous month"
-                  className="inline-flex size-8 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                  className="inline-flex size-11 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-900"
                 >
                   ‹
                 </button>
@@ -251,7 +251,7 @@ export default function DateRangePicker({ label, from = '', to = '', onChange, a
                   onClick={() => setMonth((m) => addMonths(m, 1))}
                   disabled={addMonths(month, 1) > fromKey(todayKey)}
                   aria-label="Next month"
-                  className="inline-flex size-8 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:text-slate-200 disabled:hover:bg-transparent"
+                  className="inline-flex size-11 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:text-slate-200 disabled:hover:bg-transparent"
                 >
                   ›
                 </button>
@@ -298,7 +298,7 @@ export default function DateRangePicker({ label, from = '', to = '', onChange, a
                               setFocusKey(key)
                               if (pendingFrom) setHoverKey(key)
                             }}
-                            className={`relative inline-flex h-8 w-full max-w-11 items-center justify-center rounded-full text-sm tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-indigo-600 ${
+                            className={`relative inline-flex aspect-square min-h-0 w-full max-w-11 items-center justify-center rounded-full text-sm tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-indigo-600 ${
                               edge
                                 ? 'bg-linear-to-r from-blue-500 to-indigo-500 font-semibold text-white shadow-sm'
                                 : future

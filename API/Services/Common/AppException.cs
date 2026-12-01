@@ -53,7 +53,7 @@ public class AppException(int status, string code, string message, IDictionary<s
     // restore with POST /categories/{id}/restore.
     public static AppException CategoryDeletedExists(string categoryId) =>
         new(StatusCodes.Status409Conflict, "category_deleted_exists",
-            "A deleted category with this name already exists. Do you want to restore it?",
+            "A deleted category with this name already exists.\nDo you want to restore it?",
             new Dictionary<string, object?> { ["categoryId"] = categoryId });
 
     public static AppException CategoryDeleted() =>

@@ -34,14 +34,14 @@ export default function ImageGallery({ attachments }) {
         ))}
       </ul>
 
-      <Modal open={open !== null} onClose={() => setOpen(null)} title={open?.fileName ?? ''}>
+      <Modal open={open !== null} onClose={() => setOpen(null)} title={open?.fileName ?? ''} fullScreen>
         {open && (
           <img
             src={open.url}
             alt={open.fileName}
             width={open.width}
             height={open.height}
-            className="mx-auto h-auto max-h-[75dvh] w-auto max-w-full rounded-lg object-contain"
+            className="h-auto max-h-full w-auto max-w-full rounded-lg object-contain shadow-2xl"
           />
         )}
       </Modal>

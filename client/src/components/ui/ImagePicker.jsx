@@ -85,7 +85,7 @@ export default function ImagePicker({ label = 'Images', value, onChange, error, 
                   onClick={() => remove(index)}
                   disabled={disabled}
                   aria-label={`Remove ${file.name}`}
-                  className="absolute top-1 right-1 inline-flex size-8 items-center justify-center rounded-full bg-slate-900/70 text-sm text-white hover:bg-slate-900"
+                  className="absolute top-1 right-1 inline-flex size-11 items-center justify-center rounded-full bg-slate-900/70 text-sm text-white hover:bg-slate-900"
                 >
                   ✕
                 </button>

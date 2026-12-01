@@ -388,8 +388,10 @@ public class TicketService(
         var q = query.Q?.Trim();
         if (!string.IsNullOrEmpty(q))
         {
-            // A pasted ticket id finds that ticket; anything else searches title and description.
-            filters.Add(q.Length == 24 && ObjectId.TryParse(q, out _) ? f.Eq(t => t.Id, q) : f.Text(q));
+            var contains = new BsonRegularExpression(System.Text.RegularExpressions.Regex.Escape(q), "i");
+            filters.Add(q.Length == 24 && ObjectId.TryParse(q, out _)
+                ? f.Eq(t => t.Id, q)
+                : f.Or(f.Regex(t => t.Title, contains), f.Regex(t => t.Description, contains)));
         }
 
         var filter = f.And(filters);

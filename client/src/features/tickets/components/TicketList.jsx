@@ -107,9 +107,19 @@ export default function TicketList({
     setPage(1)
   }
 
+  // true from clicking Search until the results arrive; the button then says "Searching…".
+  const [searching, setSearching] = useState(false)
+  const [wasLoading, setWasLoading] = useState(loading)
+  if (wasLoading !== loading) {
+    setWasLoading(loading)
+    if (!loading) setSearching(false) // the request finished (with results or an error)
+  }
+
   function search(event) {
     event.preventDefault()
-    setQ(searchText.trim())
+    const term = searchText.trim()
+    if (term !== q || page !== 1) setSearching(true) // same term on page 1 = nothing to load
+    setQ(term)
     setPage(1)
   }
 
@@ -167,8 +177,8 @@ export default function TicketList({
             onChange={(event) => setSearchText(event.target.value)}
             className="flex-1"
           />
-          <Button type="submit" variant="secondary">
-            Search
+          <Button type="submit" variant="secondary" loading={searching}>
+            {searching ? 'Searching…' : 'Search'}
           </Button>
         </form>
       </div>
