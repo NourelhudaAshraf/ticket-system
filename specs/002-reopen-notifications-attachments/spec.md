@@ -35,6 +35,7 @@
 - **FR-028 (dashboard)** now also counts the Re-opened status.
 - **FR-016 (reassign)**, **FR-025 (users)** and **FR-026 (categories)** change with FR-146–FR-151: an agent belongs to exactly one category instead of one or more; reassigning picks an agent and the ticket follows to that agent's category; a category with agents other than its default agent cannot be deleted.
 - **Changes inside this spec (2026-11-30)**: FR-120, FR-120a, FR-121, FR-122 and FR-125 (an email per event, sent right away) are replaced by FR-156–FR-160 (US8: one email for updates still unread after 1 hour). FR-102 and FR-104 change with FR-161–FR-166 (US9): agents no longer close tickets, Resolved tickets close automatically after 7 days, and re-opening is allowed only within those 7 days.
+- **Changes inside this spec (2026-12-02)**: US10 refines the screens without changing any ticket rule. FR-142 (register page) gains a two-column layout (FR-176); FR-150 (reassign) gains a category-first dialog (FR-175); FR-155 (deleted categories in the admin list) gains a red highlight (FR-173). The users page gains "All users" and "Admins" tabs and admins can invite admins (FR-174); users are still never deleted.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -210,6 +211,27 @@ Agents work a ticket up to Resolved. The customer then has 7 days to re-open it 
 
 ---
 
+### User Story 10 - Easier lists and admin tools (Priority: P3)
+
+Everyone finds tickets faster: the ticket lists share one set of filters (several statuses at once, priority, category, sort, a Created date range, search), show the ticket's short id and when it was created, and never show old results while new ones load. Admins see every user in one place, can invite other admins, reassign by picking a category and then one of its agents, and spot tickets left in deleted categories at a glance. Customers register on a shorter form.
+
+**Why this priority**: Makes the existing features quicker to use; no new rules.
+
+**Independent Test**: [quickstart.md](quickstart.md) S11.
+
+**Acceptance Scenarios**:
+
+1. **Given** any ticket list, **When** the user ticks Open and Re-opened in the Status filter, **Then** only tickets in those two statuses are listed; with nothing ticked, all statuses are listed.
+2. **Given** the admin dashboard, **When** the admin clicks "Active tickets", **Then** All tickets opens with Open, In Progress and Re-opened ticked.
+3. **Given** a customer with tickets in two categories, **When** they pick one category in My tickets, **Then** only their tickets in that category are listed, never anyone else's.
+4. **Given** a Created date range is set, **When** the user clicks its clear button, **Then** the range is cleared and the list shows all dates again.
+5. **Given** a ticket in a deleted category, **When** the admin views All tickets, **Then** its row is tinted red and its category shows as "{name} · deleted".
+6. **Given** the Users page, **When** the admin opens it, **Then** "All users" lists every user with a Role column, and the Admins tab offers "Invite admin".
+7. **Given** the Reassign dialog, **When** the user picks a category, **Then** only that category's agents are offered, and the agent who has the ticket now cannot be picked.
+8. **Given** a laptop-size screen, **When** a visitor opens Register, **Then** the whole form fits without scrolling (two fields per row); on a phone the fields stack in one column.
+
+---
+
 ### Edge Cases
 
 - A customer tries to re-open a ticket that belongs to someone else → refused.
@@ -230,6 +252,9 @@ Agents work a ticket up to Resolved. The customer then has 7 days to re-open it 
 - Notifications created before US8 → treated as already emailed (they were emailed under the old rule), so nobody gets a flood of old updates.
 - A customer re-opens a ticket in the last seconds of the 7 days while the automatic close runs → only one wins; the other is refused.
 - Resolved tickets older than 7 days when US9 is deployed → closed at the first check. Tickets already Closed stay closed and can no longer be re-opened.
+- A filter changes while results are still loading → the list shows its loading skeleton, then only the new results (FR-171).
+- A ticket's category was deleted and the Reassign dialog opens → the Category field shows "Choose a category" instead of a wrong name (FR-175).
+- A title, name or category is longer than its column → it is cut with "…" and shown in full on hover; the row stays one line tall (FR-170).
 
 ## Requirements *(mandatory)*
 
@@ -314,6 +339,20 @@ Agents work a ticket up to Resolved. The customer then has 7 days to re-open it 
 - **FR-164**: The ticket's permissions MUST include the re-open deadline (`reopenUntil`), and the ticket page MUST show it to the customer: "You can re-open this ticket until {date}." A Closed ticket MUST show "This ticket is closed. Please submit a new ticket if you need more help." instead of a Re-open button.
 - **FR-165**: The customer's "Resolved" notification, and therefore its email, MUST state the deadline: "Resolved. Re-open by {date} if the problem isn't fixed, or it will close automatically."
 - **FR-166**: Each time a ticket becomes Resolved again (after a re-open), a new 7-day period MUST start.
+
+**Easier lists and admin tools (US10)**
+
+- **FR-167**: The Status filter on every ticket list MUST allow several statuses at once (the API takes repeated `status` values); none ticked means all statuses.
+- **FR-168**: Every ticket list (customer's My tickets, agent's My queue and My category, admin's All tickets) MUST offer: Status (several), Priority, Sort, a Created date range, and search (ticket id or words from the title). Admins and customers also get a Category filter. The filters sit in one row above the line with the Created range and the search box.
+- **FR-169**: A customer's list (`scope=mine`) MUST honour `categoryId`, narrowing their own tickets to one category. It MUST never return another customer's ticket.
+- **FR-170**: Ticket lists MUST show the ticket's short id (its last 6 characters, the full id on hover) and its Created date. The admin list shows Created instead of Updated (it is filtered by Created); agent and customer lists show both. Long titles, names and categories MUST be cut to one line with "…" (full text on hover); dates stay on one line; a table wider than the page scrolls sideways instead of cutting off its last column.
+- **FR-171**: Ticket and user lists MUST show their loading skeleton on every load (filter, search, tab, page), never the previous results under new filters.
+- **FR-172**: The dashboard's "Active tickets" number MUST count Open, In Progress and Re-opened tickets and link to All tickets with those three ticked.
+- **FR-173**: In the admin's All tickets, a ticket whose category was deleted MUST be highlighted: a red row tint and a red "{category} · deleted" badge (hover: reassign the ticket to an active category). Extends FR-155.
+- **FR-174**: The users page MUST have the tabs All users (the default, with a Role column), Customers, Agents and Admins. Admins MUST be able to invite admins ("Invite admin" on the Admins tab), with the same invitation email as agents. An admin still cannot remove their own Admin role, and users are still never deleted (FR-025).
+- **FR-175**: The Reassign dialog MUST ask for a category first (starting on the ticket's current one, marked "current"), then list only that category's agents (`GET /agents?categoryId=`). The agent who has the ticket now is shown but cannot be picked; a note says when the ticket's category will change. Refines FR-150.
+- **FR-176**: The register form MUST show two fields per row from 40rem wide (Name and Email, Password and Confirm password) with the password rules in one row underneath, so it fits on a laptop screen without scrolling; on phones the fields stack in one column. Refines FR-142.
+- **FR-177**: Every date range filter MUST offer a one-click clear button when a range is set, in addition to the "Any date" option in its calendar.
 
 ### Key Entities *(include if feature involves data)*
 

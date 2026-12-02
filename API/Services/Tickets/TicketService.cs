@@ -572,8 +572,11 @@ public class TicketService(
 
         return (scope, user.Role) switch
         {
-            // VisibilityFilter already limits a customer to their own tickets.
-            ("mine", UserRole.Customer) => f.Empty,
+            // VisibilityFilter already limits a customer to their own tickets; categoryId (optional)
+            // narrows them to one category, so it can never show someone else's ticket.
+            ("mine", UserRole.Customer) => string.IsNullOrEmpty(query.CategoryId)
+                ? f.Empty
+                : f.Eq(t => t.CategoryId, query.CategoryId),
 
             // The agent's queue: only tickets assigned to them (from any category).
             ("assigned", UserRole.Agent) => f.Eq(t => t.AssignedAgentId, user.UserId),

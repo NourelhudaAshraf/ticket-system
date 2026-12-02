@@ -163,7 +163,8 @@ export default function DateRangePicker({ label, from = '', to = '', onChange, a
           aria-expanded={open}
           aria-controls={panelId}
           onClick={() => (open ? close() : openPanel())}
-          className={`flex min-h-11 cursor-pointer items-center gap-2 pr-3 text-left hover:border-slate-300 ${fieldClasses} ${
+          // pr-12 when dates are set: room for the × clear button that sits over the field.
+          className={`flex min-h-11 cursor-pointer items-center gap-2 text-left hover:border-slate-300 ${isSet ? 'pr-12' : 'pr-3'} ${fieldClasses} ${
             open ? 'border-indigo-500 ring-[0.25rem] ring-indigo-100' : ''
           }`}
         >
@@ -175,19 +176,40 @@ export default function DateRangePicker({ label, from = '', to = '', onChange, a
             />
           </svg>
           <span className={`flex-1 truncate ${isSet ? '' : 'text-slate-400'}`}>{activePreset?.label ?? summary(from, to)}</span>
-          <svg
-            viewBox="0 0 20 20"
-            fill="currentColor"
-            aria-hidden="true"
-            className={`size-5 shrink-0 text-slate-400 transition-transform duration-200 ${open ? 'rotate-180 text-indigo-500' : ''}`}
-          >
-            <path
-              fillRule="evenodd"
-              d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z"
-              clipRule="evenodd"
-            />
-          </svg>
+          {/* With dates set, the × clear button takes the chevron's place. */}
+          {!isSet && (
+            <svg
+              viewBox="0 0 20 20"
+              fill="currentColor"
+              aria-hidden="true"
+              className={`size-5 shrink-0 text-slate-400 transition-transform duration-200 ${open ? 'rotate-180 text-indigo-500' : ''}`}
+            >
+              <path
+                fillRule="evenodd"
+                d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z"
+                clipRule="evenodd"
+              />
+            </svg>
+          )}
         </button>
+
+        {/* Clear: a separate button over the field's right end (a button can't sit inside another). */}
+        {isSet && (
+          <button
+            type="button"
+            aria-label={`Clear ${label}`}
+            title="Clear dates"
+            onClick={() => {
+              setOpen(false)
+              onChange({ from: '', to: '' })
+            }}
+            className="absolute top-1/2 right-2 inline-flex size-8 min-h-0 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+          >
+            <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" className="size-4">
+              <path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z" />
+            </svg>
+          </button>
+        )}
 
         {open && (
           <div

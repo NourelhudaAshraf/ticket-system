@@ -92,54 +92,59 @@ export default function RegisterPage() {
   }
 
   return (
-    <AuthCard title="Create your account" subtitle="Create an account to submit and track support tickets.">
-      <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-5">
+    // Wide card with two fields per row from sm (40rem) up, so the whole form fits without
+    // scrolling on a laptop; on phones the fields stack in one column as before.
+    <AuthCard wide title="Create your account" subtitle="Create an account to submit and track support tickets.">
+      <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
         <FormErrorSummary messages={formErrors} />
 
-        <Input
-          label="Name"
-          hint="As you'd like agents to address you"
-          autoComplete="name"
-          maxLength={100}
-          count={name?.length ?? 0}
-          error={errors.name?.message}
-          {...register('name', nameRules)}
-        />
-
-        <div>
+        <div className="grid gap-4 sm:grid-cols-2">
           <Input
-            label="Email"
-            hint="We'll send a verification link here"
-            type="email"
-            autoComplete="email"
-            error={errors.email?.message}
-            {...register('email', emailRules)}
+            label="Name"
+            hint="As you'd like agents to address you"
+            autoComplete="name"
+            maxLength={100}
+            count={name?.length ?? 0}
+            error={errors.name?.message}
+            {...register('name', nameRules)}
           />
-          {emailTaken && (
-            <p className="mt-1 text-sm text-slate-600">
-              Is it yours?{' '}
-              <Link to="/forgot-password" className={linkClass}>
-                Reset your password
-              </Link>
-            </p>
-          )}
+
+          <div>
+            <Input
+              label="Email"
+              hint="We'll send a verification link here"
+              type="email"
+              autoComplete="email"
+              error={errors.email?.message}
+              {...register('email', emailRules)}
+            />
+            {emailTaken && (
+              <p className="mt-1 text-sm text-slate-600">
+                Is it yours?{' '}
+                <Link to="/forgot-password" className={linkClass}>
+                  Reset your password
+                </Link>
+              </p>
+            )}
+          </div>
+
+          <PasswordInput
+            label="Password"
+            autoComplete="new-password"
+            error={errors.password?.message}
+            {...register('password', passwordRules)}
+          />
+
+          <PasswordInput
+            label="Confirm password"
+            autoComplete="new-password"
+            error={errors.confirmPassword?.message}
+            {...register('confirmPassword', confirmPasswordRules(getValues))}
+          />
         </div>
 
-        <PasswordInput
-          label="Password"
-          autoComplete="new-password"
-          error={errors.password?.message}
-          {...register('password', passwordRules)}
-        >
-          <PasswordChecklist password={password} />
-        </PasswordInput>
-
-        <PasswordInput
-          label="Confirm password"
-          autoComplete="new-password"
-          error={errors.confirmPassword?.message}
-          {...register('confirmPassword', confirmPasswordRules(getValues))}
-        />
+        {/* The password rules in one row under both password fields (they update while typing). */}
+        <PasswordChecklist password={password} inline />
 
         <Button type="submit" loading={isSubmitting} className="md:w-full">
           Create account

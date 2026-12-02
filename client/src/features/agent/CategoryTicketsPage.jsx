@@ -1,6 +1,8 @@
+import { useState } from 'react'
 import { listCategories } from '../../api/categories.js'
 import { useAuth } from '../../auth/useAuth.js'
 import Badge from '../../components/ui/Badge.jsx'
+import DateRangePicker from '../../components/ui/DateRangePicker.jsx'
 import EmptyState from '../../components/ui/EmptyState.jsx'
 import Skeleton from '../../components/ui/Skeleton.jsx'
 import { useApi } from '../../hooks/useApi.js'
@@ -14,11 +16,16 @@ import { ticketColumns as c } from '../tickets/components/ticketColumns.jsx'
 export default function CategoryTicketsPage() {
   const { user } = useAuth()
   const categories = useApi(listCategories)
+  // The Created date filter (both empty = any date).
+  const [createdFrom, setCreatedFrom] = useState('')
+  const [createdTo, setCreatedTo] = useState('')
 
   // Their category; a deleted category is not in the list, so it counts as none.
   const myCategory = categories.data?.find((cat) => cat.id === user.categoryId)
 
+  // ID first (short id, full id on hover); both dates — when it came in and when it last changed.
   const columns = [
+    c.id,
     c.title,
     {
       key: 'assignedAgentName',
@@ -35,6 +42,7 @@ export default function CategoryTicketsPage() {
     },
     c.status,
     c.priority,
+    c.created,
     c.updated,
   ]
 
@@ -65,6 +73,21 @@ export default function CategoryTicketsPage() {
         columns={columns}
         showPriority
         showSort
+        // The Created date range sits first, on the same line as the search box (like the admin list).
+        besideSearch={
+          <DateRangePicker
+            label="Created"
+            from={createdFrom}
+            to={createdTo}
+            onChange={({ from, to }) => {
+              setCreatedFrom(from)
+              setCreatedTo(to)
+            }}
+            className="lg:w-80"
+          />
+        }
+        createdFrom={createdFrom}
+        createdTo={createdTo}
         empty={{ title: 'No tickets here', message: 'Tickets in your category will show up here.' }}
       />
     </div>

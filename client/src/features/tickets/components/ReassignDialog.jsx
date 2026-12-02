@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { listAgents } from '../../../api/agents.js'
+import { listCategories } from '../../../api/categories.js'
 import { assignTicket } from '../../../api/tickets.js'
 import Button from '../../../components/ui/Button.jsx'
 import Modal from '../../../components/ui/Modal.jsx'
@@ -8,22 +9,26 @@ import Spinner from '../../../components/ui/Spinner.jsx'
 import { useToast } from '../../../components/ui/useToast.js'
 import { useApi } from '../../../hooks/useApi.js'
 
-// Hand the ticket to another agent (FR-150). Each agent works in one category, so picking the agent
-// is enough: the ticket's category becomes that agent's category. Agents are grouped by category;
-// agents without one can't take tickets and are left out.
+// Hand the ticket to another agent (FR-150), in two steps: pick a category, then one of its agents
+// (loaded for that category only: GET /agents?categoryId=…). Each agent works in one category, so
+// the ticket's category becomes the chosen agent's. It starts on the ticket's own category.
 export default function ReassignDialog({ open, ticket, onClose, onReassigned }) {
   const toast = useToast()
-  const agents = useApi(() => (open ? listAgents() : Promise.resolve(null)), [open])
+  const [categoryId, setCategoryId] = useState(ticket.categoryId)
   const [agentId, setAgentId] = useState('')
   const [fieldError, setFieldError] = useState(null)
   const [saving, setSaving] = useState(false)
 
-  // { categoryName → agents }, categories sorted by name (the API sorts agents by name already).
-  const available = (agents.data ?? []).filter((a) => a.categoryId)
-  const groups = Object.entries(Object.groupBy(available, (a) => a.categoryName)).sort(([x], [y]) => x.localeCompare(y))
-  const agent = available.find((a) => a.id === agentId)
+  const categories = useApi(() => (open ? listCategories() : Promise.resolve(null)), [open])
+  const agents = useApi(() => (open && categoryId ? listAgents(categoryId) : Promise.resolve(null)), [open, categoryId])
+
+  const categoryList = categories.data ?? []
+  const agentList = agents.data ?? []
+  const agent = agentList.find((a) => a.id === agentId)
+  const category = categoryList.find((c) => c.id === categoryId)
 
   function close() {
+    setCategoryId(ticket.categoryId)
     setAgentId('')
     setFieldError(null)
     onClose()
@@ -46,6 +51,10 @@ export default function ReassignDialog({ open, ticket, onClose, onReassigned }) 
     }
   }
 
+  let agentPlaceholder = 'Choose an agent'
+  if (agents.loading) agentPlaceholder = 'Loading agents…'
+  else if (agentList.length === 0) agentPlaceholder = 'No agents in this category'
+
   return (
     <Modal
       open={open}
@@ -62,7 +71,7 @@ export default function ReassignDialog({ open, ticket, onClose, onReassigned }) 
         </>
       }
     >
-      {agents.loading && !agents.data ? (
+      {categories.loading && !categories.data ? (
         <div className="flex justify-center py-8 text-indigo-600">
           <Spinner className="size-8" />
         </div>
@@ -72,31 +81,48 @@ export default function ReassignDialog({ open, ticket, onClose, onReassigned }) 
             Currently assigned to <strong>{ticket.assignedAgentName}</strong> in <strong>{ticket.categoryName}</strong>.
           </p>
 
+          {/* Step 1: the category. Changing it clears the agent and loads that category's agents. */}
           <Select
-            label="New agent"
+            label="Category"
+            value={categoryId}
+            onChange={(event) => {
+              setCategoryId(event.target.value)
+              setAgentId('')
+              setFieldError(null)
+            }}
+          >
+            {/* Shown when the ticket's category was deleted (it is not in the list). */}
+            <option value="">Choose a category</option>
+            {categoryList.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.id === ticket.categoryId ? `${c.name} (current)` : c.name}
+              </option>
+            ))}
+          </Select>
+
+          {/* Step 2: an agent of that category. The agent it is assigned to now can't be picked. */}
+          <Select
+            label="Agent"
             value={agentId}
             error={fieldError}
+            disabled={agents.loading || agentList.length === 0}
             onChange={(event) => {
               setAgentId(event.target.value)
               setFieldError(null)
             }}
           >
-            <option value="">Choose an agent</option>
-            {groups.map(([category, list]) => (
-              <optgroup key={category} label={category}>
-                {list.map((a) => (
-                  <option key={a.id} value={a.id} disabled={a.id === ticket.assignedAgentId}>
-                    {a.id === ticket.assignedAgentId ? `${a.name} — ${category} (assigned now)` : `${a.name} — ${category}`}
-                  </option>
-                ))}
-              </optgroup>
+            <option value="">{agentPlaceholder}</option>
+            {agentList.map((a) => (
+              <option key={a.id} value={a.id} disabled={a.id === ticket.assignedAgentId}>
+                {a.id === ticket.assignedAgentId ? `${a.name} (assigned now)` : a.name}
+              </option>
             ))}
           </Select>
 
-          {agent && agent.categoryId !== ticket.categoryId && (
+          {agent && categoryId !== ticket.categoryId && (
             <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
               The ticket&apos;s category will change from <strong>{ticket.categoryName}</strong> to{' '}
-              <strong>{agent.categoryName}</strong>, where {agent.name} works.
+              <strong>{category?.name}</strong>, where {agent.name} works.
             </p>
           )}
         </div>

@@ -11,11 +11,11 @@ import { applyServerErrors, emailRules, nameRules } from '../../../utils/validat
 
 const ROLES = ['Customer', 'Agent', 'Admin']
 
-// One dialog for both "Invite agent" (user = null) and "Edit user" (user = the row being edited).
-// Inviting creates an Agent without a password; they get an email to choose one (valid 72 h).
-// Editing changes name, role, and category (the email can't change). Only agents have a
-// category: exactly one (FR-146), required once any category exists.
-export default function UserFormModal({ open, user, categories, onClose, onSaved }) {
+// One dialog for "Invite agent" / "Invite admin" (user = null; inviteRole says which) and "Edit user"
+// (user = the row being edited). Inviting creates the user without a password; they get an email to
+// choose one (valid 72 h). Editing changes name, role, and category (the email can't change). Only
+// agents have a category: exactly one (FR-146), required once any category exists.
+export default function UserFormModal({ open, user, inviteRole = 'Agent', categories, onClose, onSaved }) {
   const toast = useToast()
   const editing = !!user
   // Server messages that belong to no field, e.g. "This agent is a category's default agent…".
@@ -41,11 +41,11 @@ export default function UserFormModal({ open, user, categories, onClose, onSaved
       reset({
         name: user?.name ?? '',
         email: user?.email ?? '',
-        role: user?.role ?? 'Agent',
+        role: user?.role ?? inviteRole,
         categoryId: user?.categoryId ?? '',
       })
     }
-  }, [open, user, reset])
+  }, [open, user, inviteRole, reset])
 
   // The current role (shows or hides the category) and category (keeps the dropdowns' labels in
   // sync after reset()).
@@ -60,7 +60,7 @@ export default function UserFormModal({ open, user, categories, onClose, onSaved
     try {
       const saved = editing
         ? await updateUser(user.id, { name: values.name.trim(), role: values.role, categoryId })
-        : await createUser({ name: values.name.trim(), email: values.email.trim(), role: 'Agent', categoryId })
+        : await createUser({ name: values.name.trim(), email: values.email.trim(), role: inviteRole, categoryId })
       toast.success(editing ? 'User saved.' : `Invitation sent to ${saved.email}.`)
       onSaved(saved)
     } catch (error) {
@@ -75,7 +75,7 @@ export default function UserFormModal({ open, user, categories, onClose, onSaved
     <Modal
       open={open}
       onClose={close}
-      title={editing ? `Edit ${user.name}` : 'Invite agent'}
+      title={editing ? `Edit ${user.name}` : `Invite ${inviteRole.toLowerCase()}`}
       footer={
         <>
           <Button variant="secondary" onClick={close}>

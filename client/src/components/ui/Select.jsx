@@ -26,15 +26,24 @@ export default function Select({ label, error, id, className = '', children, ref
   const [active, setActive] = useState(0)
   const [current, setCurrent] = useState(value ?? defaultValue ?? '')
 
-  // <option value="x">Label</option> children → [{ value, label, disabled }]
-  const options = Children.toArray(children).map((child) => ({
+  // <option value="x">Label</option> children → [{ value, label, disabled }]. An <optgroup> becomes a
+  // heading row (group: true, never pickable) followed by its own options, like a native <select>.
+  const toOption = (child) => ({
     value: String(child.props.value ?? ''),
     label: child.props.children,
     disabled: !!child.props.disabled,
-  }))
+  })
+  const options = Children.toArray(children).flatMap((child) =>
+    child.type === 'optgroup'
+      ? [
+          { value: `group:${child.props.label}`, label: child.props.label, disabled: true, group: true },
+          ...Children.toArray(child.props.children).map(toOption),
+        ]
+      : [toOption(child)],
+  )
 
   const selectedValue = value !== undefined ? String(value) : current
-  const selected = options.find((o) => o.value === selectedValue) ?? options[0]
+  const selected = options.find((o) => !o.group && o.value === selectedValue) ?? options.find((o) => !o.group)
 
   // Pass the hidden <select> to react-hook-form's ref, then read its value: react-hook-form writes
   // the form's defaultValues into the element when it receives the ref.
@@ -191,6 +200,20 @@ export default function Select({ label, error, id, className = '', children, ref
             className="dropdown-in absolute inset-x-0 top-full z-30 mt-2 max-h-56 overflow-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-lg shadow-slate-200/70 focus:outline-none"
           >
             {options.map((option, index) => {
+              // A group heading (from <optgroup>): a small label, skipped by the keyboard and the mouse.
+              if (option.group) {
+                return (
+                  <li
+                    key={option.value}
+                    id={`${listId}-${index}`}
+                    data-index={index}
+                    role="presentation"
+                    className="px-3 pt-3 pb-1 text-xs font-semibold tracking-wide text-slate-400 uppercase"
+                  >
+                    {option.label}
+                  </li>
+                )
+              }
               const isSelected = option.value === selectedValue
               const isActive = index === active
               return (

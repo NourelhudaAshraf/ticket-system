@@ -7,9 +7,10 @@ const RULES = [
   { label: 'Contains a number', test: (value) => /\d/.test(value) },
 ]
 
-export default function PasswordChecklist({ password = '' }) {
+// `inline`: the rules side by side in one wrapping row instead of a column (saves height).
+export default function PasswordChecklist({ password = '', inline = false }) {
   return (
-    <ul aria-live="polite" className="mt-2 space-y-1 text-sm">
+    <ul aria-live="polite" className={`text-sm ${inline ? 'flex flex-wrap gap-x-5 gap-y-1' : 'mt-2 space-y-1'}`}>
       {RULES.map((rule) => {
         const met = rule.test(password)
         return (

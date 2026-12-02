@@ -127,6 +127,18 @@ Set the delay back (remove the secret) when done.
 5. Resolve another ticket, open the Re-open dialog as the customer, then set `resolvedAt` to 8 days ago and wait a minute; submit → "This ticket can no longer be re-opened. Please submit a new ticket.", and the page shows it as Closed.
 6. Re-open a ticket within its 7 days (S1), let the agent resolve it again → a new deadline 7 days from now.
 
+### S11 — Easier lists and admin tools (Story 10)
+
+1. Admin → All tickets: tick **Open** and **Re-opened** in Status → only those two statuses are listed; untick both → all statuses.
+2. Set a Created range → the list narrows; click its clear button (✕) → back to "Any date". While each list loads, a skeleton shows instead of the old rows.
+3. The list shows a short id (e.g. `#b8ce4f`, full id on hover) and a Created column; a long title ends in "…" and shows in full on hover.
+4. Dashboard → click **Active tickets** → All tickets opens with Open, In Progress and Re-opened ticked, and the count matches.
+5. Delete a category that still has tickets (move its extra agents first) → in All tickets those rows are tinted red with "{name} · deleted".
+6. Open a ticket → **Reassign** → pick another category → only its agents are listed; the current agent shows "(assigned now)" and can't be picked; the amber note says the category will change.
+7. Users → **All users** shows everyone with a Role column; **Admins** → **Invite admin** → the new admin gets the invitation email and appears as Pending.
+8. As a customer: My tickets offers Status (several), Priority, Category, Sort and Created; picking a category shows only your tickets in it (restart the API first).
+9. Sign out → Register on a laptop: the form fits without scrolling (two fields per row); on a phone-width window the fields stack.
+
 ### S6 — Regression and gates
 
 - Dashboard shows a Re-opened count; the ticket list status filter offers Re-opened.

@@ -8,6 +8,9 @@ import { useApi } from '../../hooks/useApi.js'
 import PriorityBars from './components/PriorityBars.jsx'
 import StatusBreakdown from './components/StatusBreakdown.jsx'
 
+// The "Active tickets" tile: still being worked on. Its link opens All tickets with these ticked.
+const ACTIVE_STATUSES = ['Open', 'InProgress', 'Reopened']
+
 // /admin/dashboard — the admin's start page. A headline row (total tickets, active tickets, agents,
 // customers), then two charts: how tickets split across statuses, and how many sit at each priority.
 // The date range limits the ticket numbers (not the people counts). Every number and chart part
@@ -26,9 +29,13 @@ export default function DashboardPage() {
     if (error) toast.error(error.message)
   }, [error, toast])
 
-  // /admin/tickets?status=Open&createdFrom=2026-11-01 — only the filters that are set.
+  // /admin/tickets?status=Open&createdFrom=2026-11-01 — only the filters that are set. A list value
+  // becomes repeated keys: { status: ['Open', 'Reopened'] } → status=Open&status=Reopened.
   function ticketsLink(filter = {}) {
-    const params = new URLSearchParams(filter)
+    const params = new URLSearchParams()
+    for (const [key, value] of Object.entries(filter)) {
+      for (const v of [value].flat()) params.append(key, v)
+    }
     if (createdFrom) params.set('createdFrom', createdFrom)
     if (createdTo) params.set('createdTo', createdTo)
     const query = params.toString()
@@ -36,7 +43,7 @@ export default function DashboardPage() {
   }
 
   // Still being worked on: new, in progress, or re-opened by the customer.
-  const active = data ? data.byStatus.Open + data.byStatus.InProgress + (data.byStatus.Reopened ?? 0) : 0
+  const active = data ? ACTIVE_STATUSES.reduce((sum, s) => sum + (data.byStatus[s] ?? 0), 0) : 0
 
   return (
     <div>
@@ -82,7 +89,12 @@ export default function DashboardPage() {
               <span className="mt-1 block text-5xl font-bold tracking-tight tabular-nums">{data.total.toLocaleString()}</span>
               <span className="mt-2 block text-xs text-blue-100">View all →</span>
             </Link>
-            <StatTile label="Active tickets" value={active} hint="Open + In Progress (see the status chart)" />
+            <StatTile
+              label="Active tickets"
+              value={active}
+              hint="Open + In Progress + Re-opened"
+              to={ticketsLink({ status: ACTIVE_STATUSES })}
+            />
             <StatTile label="Agents" value={data.totalAgents} hint="All time" to="/admin/users?tab=agents" />
             <StatTile label="Customers" value={data.totalCustomers} hint="All time" to="/admin/users?tab=customers" />
           </div>

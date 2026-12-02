@@ -620,7 +620,7 @@ A deleted category's tickets stay visible to their customer, their assigned agen
 - [X] T101 [P] Add a note under the title of `specs/001-support-ticket-system/spec.md`: "FR-008, FR-015, FR-018, FR-021–FR-023 and FR-028 are changed by `specs/002-reopen-notifications-attachments/spec.md`." Purpose: readers of 001 find the newer rules.
 - [X] T102 Run `dotnet build` in `API/`: no errors, no new warnings (constitution merge gate).
 - [X] T103 Run `npm run lint` (includes the no-px check) and `npm run build` in `client/`: both pass.
-- [ ] T104 Walk through [quickstart.md](quickstart.md) S1–S10 end to end with two browsers and real mailboxes, and fix anything that fails. Run it after Phases 11 and 12.
+- [ ] T104 Walk through [quickstart.md](quickstart.md) S1–S11 end to end with two browsers and real mailboxes, and fix anything that fails. Run it after Phases 11 and 12.
 
 ### Future improvements (noted 2026-11-30, not planned — for the presentation)
 
@@ -762,6 +762,29 @@ Resolved (ResolvedAt = Nov 30) ── customer re-opens before Dec 7 ──► R
 
 ---
 
+## Phase 13: User Story 10 — Easier lists and admin tools (Priority: P3)
+
+**Goal**: The ticket and user lists, the reassign dialog and the register form are quicker to use. No ticket rule changes. Built on 2026-12-02 from demo feedback, then written up here.
+
+**Independent Test**: quickstart S11.
+
+- [X] T158 [US10] Update `spec.md` (User Story 10, FR-167–FR-177, edge cases), `contracts/rest-api.md` (repeated `status`, `categoryId` for `scope=mine`, all-users list, invite admin) and `quickstart.md` (S11).
+- [X] T159 [US10] In `API/Services/Tickets/TicketService.cs`, `ScopeFilter`: `("mine", Customer)` narrows by `query.CategoryId` when given (still inside the customer's own tickets). **Why:** FR-169.
+- [X] T160 [P] [US10] New `client/src/components/ui/MultiSelect.jsx` (checkbox dropdown like `Select`; the "All …" row clears; keyboard support), used for Status in `client/src/features/tickets/components/TicketList.jsx`. **Why:** FR-167.
+- [X] T161 [US10] `TicketList.jsx`: filters row above; a `besideSearch` slot first on the search line; optional `rowClassName`; skeleton on every load. **Why:** FR-168, FR-171, FR-173.
+- [X] T162 [P] [US10] `client/src/features/tickets/components/ticketColumns.jsx`: new `id` (short id) and `created` columns; text columns cut with "…" via new `client/src/components/ui/OneLine.jsx`; dates on one line. `client/src/components/ui/Table.jsx`: `overflow-x-auto` and `rowClassName`. **Why:** FR-170.
+- [X] T163 [US10] Pages: `client/src/features/admin/AdminTicketsPage.jsx` (ID first, Created instead of Updated, Created range beside search, several statuses from the URL, red rows and "· deleted" badge for deleted categories); `client/src/features/agent/AgentQueuePage.jsx` and `CategoryTicketsPage.jsx` (ID, Created, Created range); `client/src/features/tickets/MyTicketsPage.jsx` (ID, Created, Priority, Category, Sort, Created range). **Why:** FR-168, FR-170, FR-173.
+- [X] T164 [P] [US10] `client/src/features/admin/DashboardPage.jsx`: "Active tickets" counts Open + In Progress + Re-opened and links to All tickets with the three ticked (`ticketsLink` writes repeated keys for a list). **Why:** FR-172.
+- [X] T165 [P] [US10] `client/src/components/ui/DateRangePicker.jsx`: a clear (✕) button over the field when a range is set. **Why:** FR-177.
+- [X] T166 [US10] `client/src/features/admin/AdminUsersPage.jsx`: tabs All users (default, Role column) · Customers · Agents · Admins, "Invite admin", Edit button aligned with the row text, skeleton on every load; `client/src/features/admin/components/UserFormModal.jsx`: `inviteRole` instead of always Agent. **Why:** FR-174, FR-171.
+- [X] T167 [US10] `client/src/features/tickets/components/ReassignDialog.jsx`: category first, then that category's agents; "Choose a category" when the ticket's category was deleted. `client/src/components/ui/Select.jsx` also learned `<optgroup>` (it used to turn a group into one blank option, which broke the old grouped dialog). **Why:** FR-175.
+- [X] T168 [P] [US10] Register: `client/src/features/auth/AuthCard.jsx` (`wide` option), `client/src/features/auth/RegisterPage.jsx` (two fields per row from 40rem), `client/src/components/ui/PasswordChecklist.jsx` (`inline` option). **Why:** FR-176.
+- [X] T169 [US10] Run `dotnet build` in `API/`, and `npm run lint` and `npm run build` in `client/` (all passed 2026-12-02), then quickstart S11 (manual; restart the API first for T159).
+
+**Checkpoint**: quickstart S11 passes; S1–S10 unchanged.
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase dependencies
@@ -771,7 +794,8 @@ Resolved (ResolvedAt = Nov 30) ── customer re-opens before Dec 7 ──► R
 - **US7 (P3)**: needs US6 (T115 sets the default-agent rule that restore reuses).
 - **US8 (P2, Phase 11)**: needs US4 (notifications) and US2 (EmailService). Do it before US9: it creates the background job.
 - **US9 (P2, Phase 12)**: needs US8 (T144 job, T141 updates email) and US1 (re-open).
-- **Final checks (T102–T104)** run last, after Phase 12.
+- **US10 (P3, Phase 13)**: needs US6 (one category per agent), US7 (deleted categories) and US9 (statuses); front end only except T159.
+- **Final checks (T102–T104)** run last, after Phase 13.
 - **US1 (P1)**: needs Phase 2 only.
 - **US2 (P1)**: needs Phase 2. It reads `TicketStatus.Reopened`/`TicketEventKind.Reopened` labels, so do it **after US1** (T010) to avoid editing labels twice.
 - **US3 (P2)**: needs US1 (T021 `ReopenAsync`, T029 `ReopenDialog`), because it adds images to the re-open flow.

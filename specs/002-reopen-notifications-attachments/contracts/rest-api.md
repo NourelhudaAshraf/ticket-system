@@ -105,6 +105,11 @@ tickets are closed automatically 7 days after `resolvedAt` by the API's backgrou
 
 `status` filter accepts `Reopened`. Response items may have `status: "Reopened"`.
 
+US10:
+- `status` (and `priority`) may be repeated to filter by several values: `?status=Open&status=InProgress&status=Reopened`.
+- `scope=mine` (customers) now honours `categoryId`: it narrows the customer's own tickets to that category. Results are still limited to the caller's own tickets.
+- `createdFrom` / `createdTo` work for every scope (`mine`, `assigned`, `category`, `all`).
+
 ### `GET /dashboard` (changed values only)
 
 `byStatus` includes `Reopened`.
@@ -124,6 +129,7 @@ Lists the agent's own category. A `categoryId` that is not their category is 403
 - `CreateUserRequest` / `UpdateUserRequest`: `categoryIds: string[]` becomes `categoryId: string | null`. Required for agents (`400 validation_failed`, `errors.categoryId: ["Choose a category for this agent."]`); ignored (stored as `null`) for other roles.
 - `UserDto`: `categoryIds` becomes `categoryId: string | null`.
 - A category's default agent cannot change category or role: `422 agent_is_default`.
+- US10: `GET /admin/users` without `role` returns every user (the "All users" tab); `POST /admin/users` accepts `role: "Admin"` ("Invite admin"), with `categoryId` ignored. An admin cannot remove their own Admin role (`400 validation_failed`, `errors.role`).
 
 ### `GET /agents?categoryId=` (changed shape)
 

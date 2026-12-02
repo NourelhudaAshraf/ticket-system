@@ -11,18 +11,25 @@ import Skeleton from '../../components/ui/Skeleton.jsx'
 import Table from '../../components/ui/Table.jsx'
 import { useToast } from '../../components/ui/useToast.js'
 import { useApi } from '../../hooks/useApi.js'
+import { roleBadge } from '../../utils/roles.js'
 import UserFormModal from './components/UserFormModal.jsx'
 
 const PAGE_SIZE = 20
 
+// One tab per role. `invite` is the button text on that tab (customers sign up themselves, so they
+// have none); `empty` is the message when the tab has no users yet.
 const TABS = [
-  { key: 'customers', label: 'Customers', role: 'Customer' },
-  { key: 'agents', label: 'Agents', role: 'Agent' },
+  // No role: the API returns every user. A Role column tells them apart.
+  { key: 'all', label: 'All users', role: undefined, empty: 'No users yet.' },
+  { key: 'customers', label: 'Customers', role: 'Customer', empty: 'Customers appear here when they register.' },
+  { key: 'agents', label: 'Agents', role: 'Agent', invite: 'Invite agent', empty: 'Invite an agent to get started.' },
+  { key: 'admins', label: 'Admins', role: 'Admin', invite: 'Invite admin', empty: 'Invite an admin to share the work.' },
 ]
 
-// /admin/users — users in two tabs, Customers and Agents (the tab is kept in the URL: ?tab=agents).
-// Search by name or email, paging, "Invite agent", and an Edit dialog for name, role, and
-// category (one per agent). There is no delete or deactivate (FR-025).
+// /admin/users — all users, or one role at a time: All users, Customers, Agents, Admins (the tab is
+// kept in the URL: ?tab=agents). Search by name or email, paging, "Invite agent" / "Invite admin",
+// and an Edit dialog for name, role, and category (one per agent). There is no delete or
+// deactivate (FR-025).
 export default function AdminUsersPage() {
   const toast = useToast()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -31,7 +38,7 @@ export default function AdminUsersPage() {
   const [searchText, setSearchText] = useState('')
   const [q, setQ] = useState('')
   const [page, setPage] = useState(1)
-  const [dialog, setDialog] = useState(null) // null | { user: null (invite) | user (edit) }
+  const [dialog, setDialog] = useState(null) // null | { user: null, role } (invite) | { user } (edit)
 
   const users = useApi(() => listUsers({ role: tab.role, q: q || undefined, page, pageSize: PAGE_SIZE }), [tab.role, q, page])
   const categories = useApi(listCategories)
@@ -64,37 +71,25 @@ export default function AdminUsersPage() {
     setPage(1)
   }
 
+  // -my-2 on wide screens: the button is taller than a line of text, so without it its label sits
+  // lower than the text in the other cells of the row (cells are top-aligned).
   const editButton = (u) => (
-    <Button variant="ghost" onClick={() => setDialog({ user: u })} className="md:min-h-9 md:px-3">
+    <Button variant="ghost" onClick={() => setDialog({ user: u })} className="md:-my-2 md:min-h-9 md:px-3">
       Edit
     </Button>
   )
 
-  const columns =
-    tab.role === 'Agent'
-      ? [
-          { key: 'name', header: 'Name', render: (u) => <span className="font-medium text-slate-900">{u.name}</span> },
-          { key: 'email', header: 'Email', render: (u) => <span className="break-all">{u.email}</span> },
-          {
-            key: 'category',
-            header: 'Category',
-            // A deleted category is not in categoryNames, so it shows as "No category" too.
-            render: (u) =>
-              categoryNames[u.categoryId] ? (
-                <Badge tone="blue">{categoryNames[u.categoryId]}</Badge>
-              ) : (
-                <Badge tone="orange">No category</Badge>
-              ),
-          },
-          { key: 'status', header: 'Status', render: statusBadge },
-          { key: 'actions', header: '', render: editButton },
-        ]
-      : [
-          { key: 'name', header: 'Name', render: (u) => <span className="font-medium text-slate-900">{u.name}</span> },
-          { key: 'email', header: 'Email', render: (u) => <span className="break-all">{u.email}</span> },
-          { key: 'status', header: 'Status', render: statusBadge },
-          { key: 'actions', header: '', render: editButton },
-        ]
+  // Columns depend on the tab: Role only in "All users", Category wherever agents can appear.
+  const showRole = !tab.role
+  const showCategory = !tab.role || tab.role === 'Agent'
+  const columns = [
+    { key: 'name', header: 'Name', render: (u) => <span className="font-medium text-slate-900">{u.name}</span> },
+    { key: 'email', header: 'Email', render: (u) => <span className="break-all">{u.email}</span> },
+    showRole && { key: 'role', header: 'Role', render: roleTag },
+    showCategory && { key: 'category', header: 'Category', render: (u) => categoryTag(u, categoryNames) },
+    { key: 'status', header: 'Status', render: statusBadge },
+    { key: 'actions', header: '', render: editButton },
+  ].filter(Boolean)
 
   const tabClass = (active) =>
     `inline-flex min-h-11 items-center rounded-xl px-4 text-sm font-medium transition-colors ${
@@ -105,7 +100,7 @@ export default function AdminUsersPage() {
     <div>
       <div className="mb-4 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">Users</h1>
-        {tab.role === 'Agent' && <Button onClick={() => setDialog({ user: null })}>Invite agent</Button>}
+        {tab.invite && <Button onClick={() => setDialog({ user: null, role: tab.role })}>{tab.invite}</Button>}
       </div>
 
       <div role="tablist" aria-label="User type" className="mb-6 inline-flex gap-1 rounded-2xl bg-slate-100 p-1">
@@ -132,7 +127,8 @@ export default function AdminUsersPage() {
         </Button>
       </form>
 
-      {users.loading && !users.data ? (
+      {/* Skeleton on every load (tab, search, page), not only the first, so old rows never show. */}
+      {users.loading ? (
         <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
           {Array.from({ length: 5 }, (_, i) => (
             <Skeleton key={i} className="h-6 w-full" />
@@ -146,13 +142,14 @@ export default function AdminUsersPage() {
       ) : users.data ? (
         <EmptyState
           title={q ? 'No matching users' : `No ${tab.label.toLowerCase()} yet`}
-          message={q ? 'Try another name or email.' : tab.role === 'Agent' ? 'Invite an agent to get started.' : 'Customers appear here when they register.'}
+          message={q ? 'Try another name or email.' : tab.empty}
         />
       ) : null}
 
       <UserFormModal
         open={dialog !== null}
         user={dialog?.user ?? null}
+        inviteRole={dialog?.role ?? 'Agent'}
         categories={categories.data ?? []}
         onClose={() => setDialog(null)}
         onSaved={() => {
@@ -162,6 +159,18 @@ export default function AdminUsersPage() {
       />
     </div>
   )
+}
+
+// The role in the same colors as the top bar and the conversation (utils/roles.js).
+function roleTag(u) {
+  return <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${roleBadge[u.role] ?? ''}`}>{u.role}</span>
+}
+
+// Agents show their category; a deleted one is not in categoryNames, so it shows as "No category".
+// Other roles have no category ("—").
+function categoryTag(u, categoryNames) {
+  if (u.role !== 'Agent') return <span className="text-slate-400">—</span>
+  return categoryNames[u.categoryId] ? <Badge tone="blue">{categoryNames[u.categoryId]}</Badge> : <Badge tone="orange">No category</Badge>
 }
 
 function statusBadge(u) {
