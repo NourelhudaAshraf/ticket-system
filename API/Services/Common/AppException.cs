@@ -25,6 +25,12 @@ public class AppException(int status, string code, string message, IDictionary<s
     public static AppException EmailNotVerified() =>
         new(StatusCodes.Status403Forbidden, "email_not_verified", "Verify your email address first.");
 
+    // Sign-in with the right password but an unverified email: same code, so the login page can offer
+    // "send the link again".
+    public static AppException EmailNotVerifiedSignIn() =>
+        new(StatusCodes.Status403Forbidden, "email_not_verified",
+            "Verify your email to sign in. Use the link we emailed you, or send a new one.");
+
     // Also used for records that exist but are not visible to the caller, so their existence is hidden.
     public static AppException NotFound() =>
         new(StatusCodes.Status404NotFound, "not_found", "The requested item was not found.");

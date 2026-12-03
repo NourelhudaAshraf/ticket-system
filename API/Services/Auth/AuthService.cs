@@ -5,6 +5,7 @@ using API.Models.Entities;
 using API.Models.Enums;
 using API.Services.Common;
 using API.Services.Email;
+using Hangfire;
 using Microsoft.AspNetCore.Identity;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -19,6 +20,7 @@ public class AuthService(
     PasswordHasher<User> passwordHasher,
     TimeProvider time,
     EmailService emailService,
+    IBackgroundJobClient backgroundJobs,
     ILogger<AuthService> logger)
 {
     private static readonly TimeSpan PasswordResetLifetime = TimeSpan.FromHours(1);
@@ -26,8 +28,9 @@ public class AuthService(
 
     private DateTime UtcNow => time.GetUtcNow().UtcDateTime;
 
-    // Creates a Customer account (self sign-up never creates agents or admins) and emails a
-    // verification link. The user can sign in right away but must verify before submitting tickets.
+    // Creates a Customer account (self sign-up never creates agents or admins), then queues the
+    // verification email as a Hangfire job, so the request doesn't wait for the mail server. The user
+    // must verify before they can sign in.
     public async Task<User> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken = default)
     {
         var email = NormalizeEmail(request.Email);
@@ -38,7 +41,7 @@ public class AuthService(
             throw AppException.EmailTaken();
         }
 
-        var token = TokenHelper.GenerateToken();
+        // No verification token yet: the background job creates it when it sends the email.
         var now = UtcNow;
         var user = new User
         {
@@ -46,8 +49,6 @@ public class AuthService(
             Email = email,
             Role = UserRole.Customer,
             EmailVerified = false,
-            EmailVerificationTokenHash = TokenHelper.Hash(token),
-            EmailVerificationExpiresAt = now + EmailVerificationLifetime,
             CreatedAt = now,
             UpdatedAt = now,
         };
@@ -64,7 +65,7 @@ public class AuthService(
             throw AppException.EmailTaken();
         }
 
-        await emailService.SendEmailVerificationAsync(user, token);
+        QueueVerificationEmail(user.Id);
         return user;
     }
 
@@ -107,7 +108,7 @@ public class AuthService(
     }
 
     // Always succeeds, so it cannot be used to discover accounts. Only unverified users get a new
-    // link; the previous link stops working because its hash is replaced.
+    // link (queued like at sign-up); the previous link stops working because its hash is replaced.
     public async Task ResendVerificationAsync(ResendVerificationRequest request, CancellationToken cancellationToken = default)
     {
         var email = NormalizeEmail(request.Email);
@@ -115,6 +116,28 @@ public class AuthService(
         if (user is null || user.EmailVerified)
         {
             return;
+        }
+
+        QueueVerificationEmail(user.Id);
+    }
+
+    // Puts "send the verification email to this user" in Hangfire's queue and returns at once.
+    // Only the user's id is stored with the job — never the link's secret token (job data is saved
+    // in MongoDB). Like res.status(202) after pushing a message onto a queue in Express.
+    private void QueueVerificationEmail(string userId) =>
+        backgroundJobs.Enqueue<AuthService>(service => service.SendVerificationEmailAsync(userId, CancellationToken.None));
+
+    // The Hangfire job: makes a fresh link (token) for the user, stores its hash, and sends the email.
+    // Runs in the background a few seconds after sign-up or "send the link again". If the email can't
+    // be sent, it throws, so Hangfire retries — up to 3 times, a little later each time — and every
+    // retry makes a new link (only the newest one works). Public because Hangfire calls it.
+    [AutomaticRetry(Attempts = 3)]
+    public async Task SendVerificationEmailAsync(string userId, CancellationToken cancellationToken)
+    {
+        var user = await db.Users.Find(u => u.Id == userId).FirstOrDefaultAsync(cancellationToken);
+        if (user is null || user.EmailVerified)
+        {
+            return; // already verified in the meantime (or gone): nothing to send
         }
 
         var token = TokenHelper.GenerateToken();
@@ -128,11 +151,13 @@ public class AuthService(
                 .Set(u => u.UpdatedAt, now),
             cancellationToken: cancellationToken);
 
-        await emailService.SendEmailVerificationAsync(user, token);
+        await emailService.SendEmailVerificationAsync(user, token, throwOnFailure: true);
+        logger.LogInformation("Verification email sent to user {UserId}", user.Id);
     }
 
     // Returns the signed-in user. Unknown email, wrong password, and "no password set yet" all give the
-    // same InvalidCredentials error, so the response never reveals which emails have accounts.
+    // same InvalidCredentials error, so the response never reveals which emails have accounts. A right
+    // password with an unverified email gives 403 email_not_verified.
     public async Task<User> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default)
     {
         var email = NormalizeEmail(request.Email);
@@ -153,6 +178,16 @@ public class AuthService(
             throw AppException.InvalidCredentials();
         }
 
+        // An unverified email can't sign in (checked only after the password is right, so it reveals
+        // nothing to someone guessing). Invited staff are verified when they set their password, so in
+        // practice this stops customers who haven't clicked their link yet; the login page offers
+        // "send the link again" (POST /auth/resend-verification needs no sign-in).
+        if (!user.EmailVerified)
+        {
+            logger.LogInformation("Sign-in refused for user {UserId}: email not verified", user.Id);
+            throw AppException.EmailNotVerifiedSignIn();
+        }
+
         // The hash was made with older settings (e.g. fewer PBKDF2 iterations); store a fresh one.
         if (result == PasswordVerificationResult.SuccessRehashNeeded)
         {
@@ -166,11 +201,28 @@ public class AuthService(
     }
 
     // Always succeeds, whether or not the email has an account, so it cannot be used to discover
-    // accounts. Calling it again ("Send again") issues a new link; the previous one stops working.
+    // accounts. The email is queued as a Hangfire job (like the verification email). Calling it again
+    // ("Send again") issues a new link; the previous one stops working.
     public async Task ForgotPasswordAsync(ForgotPasswordRequest request, CancellationToken cancellationToken = default)
     {
         var email = NormalizeEmail(request.Email);
         var user = await db.Users.Find(u => u.Email == email).FirstOrDefaultAsync(cancellationToken);
+        if (user is null)
+        {
+            return;
+        }
+
+        backgroundJobs.Enqueue<AuthService>(service => service.SendPasswordResetEmailAsync(user.Id, CancellationToken.None));
+    }
+
+    // The Hangfire job for "Forgot password": makes a fresh link valid 1 hour, stores its hash, and
+    // sends the email. Throws if sending fails, so Hangfire retries (up to 3 times); each retry makes
+    // a new link. Public because Hangfire calls it.
+    // default "Attempts" is 10 
+    [AutomaticRetry(Attempts = 3)]
+    public async Task SendPasswordResetEmailAsync(string userId, CancellationToken cancellationToken)
+    {
+        var user = await db.Users.Find(u => u.Id == userId).FirstOrDefaultAsync(cancellationToken);
         if (user is null)
         {
             return;
@@ -187,7 +239,8 @@ public class AuthService(
                 .Set(u => u.UpdatedAt, now),
             cancellationToken: cancellationToken);
 
-        await emailService.SendPasswordResetAsync(user, token);
+        await emailService.SendPasswordResetAsync(user, token, throwOnFailure: true);
+        logger.LogInformation("Password reset email sent to user {UserId}", user.Id);
     }
 
     // Also accepts admin invitations (same link format, 72 h expiry set by the admin flow).

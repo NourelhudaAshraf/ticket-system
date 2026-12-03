@@ -138,8 +138,8 @@ public class TicketService(
         return await BuildDetailAsync(user, updated, cancellationToken);
     }
 
-    // FR-162: closes every Resolved ticket whose 7 days have passed. Called every minute by the
-    // background job (Infrastructure/Background/TicketBackgroundJob.cs); nobody closes tickets by hand.
+    // FR-162: closes every Resolved ticket whose 7 days have passed. Called by the
+    // daily Hangfire job (Infrastructure/Background/HangfireJobs.cs); nobody closes tickets by hand.
     // Each ticket is closed with the same "Resolved and expired" filter, so a customer re-opening it at
     // that very moment and this close can't both succeed. The customer is told like any status change,
     // with CurrentUserInfo.System as the actor. Returns how many tickets were closed (for the log).

@@ -624,13 +624,13 @@ A deleted category's tickets stay visible to their customer, their assigned agen
 
 ### Future improvements (noted 2026-11-30, not planned — for the presentation)
 
-- **Run the automatic close hourly instead of every minute.** Emails need the every-minute check (the 1-hour delay should be accurate), but closing tickets doesn't: the re-open deadline is already exact, because `CanReopen` checks the time on every request; the job only decides how soon the status shows "Closed" afterwards. Plan:
+- *(Done 2026-12-03, Phase 14: the close runs daily and emails hourly, with Hangfire. Still open from this note: the `{ status, resolvedAt }` index.)* **Run the automatic close hourly instead of every minute.** Emails need the every-minute check (the 1-hour delay should be accurate), but closing tickets doesn't: the re-open deadline is already exact, because `CanReopen` checks the time on every request; the job only decides how soon the status shows "Closed" afterwards. Plan:
   1. add an index `{ status, resolvedAt }` on tickets — today no ticket index starts with `status`, so each check reads every ticket;
   2. in `TicketBackgroundJob`, run the close step only when an hour has passed since the last one (still once at startup);
   3. update FR-162 / SC-109 and quickstart S10 ("within the hour"), and the customer's message for the short gap after the deadline.
 
   Hourly is how Zendesk runs its automations. Once a day was also considered, but rejected for now: a ticket could show "closing shortly" for up to a day, and it needs a chosen time zone plus catch-up logic when the API was off at that hour.
-- **Several API servers.** The background job assumes one running copy of the API. With two or more, each copy runs the job, and the same email could go out twice. Fix then: claim notifications with one atomic update before sending, or run the job on one server only (or move to Hangfire/Quartz.NET).
+- *(Done 2026-12-03 with Hangfire, which runs each scheduled job once even with several API copies.)* **Several API servers.** The background job assumed one running copy of the API. With two or more, each copy runs the job, and the same email could go out twice. Fix then: claim notifications with one atomic update before sending, or run the job on one server only (or move to Hangfire/Quartz.NET).
 - **Production email provider.** Move from Gmail SMTP (≈500 emails/day, not meant for apps) to Amazon SES, Brevo or Resend. Only the SMTP settings in user-secrets change; `SmtpEmailSender` stays the same.
 
 ---
@@ -782,6 +782,20 @@ Resolved (ResolvedAt = Nov 30) ── customer re-opens before Dec 7 ──► R
 - [X] T169 [US10] Run `dotnet build` in `API/`, and `npm run lint` and `npm run build` in `client/` (all passed 2026-12-02), then quickstart S11 (manual; restart the API first for T159).
 
 **Checkpoint**: quickstart S11 passes; S1–S10 unchanged.
+
+---
+
+## Phase 14: Scheduled work with Hangfire (2026-12-03)
+
+**Goal**: Replace the every-minute `BackgroundService` with Hangfire: close expired Resolved tickets **daily**, email unread updates **hourly**. Same rules (FR-156–FR-166), new schedule (FR-159, FR-162).
+
+- [X] T170 Update `spec.md` (FR-159, FR-162, changes note), `plan.md` (Complexity Tracking: new packages), `quickstart.md` (S9/S10: trigger the job from the Hangfire dashboard) and this file.
+- [X] T171 `API/API.csproj`: add `Hangfire.AspNetCore` and `Hangfire.Mongo`; raise `MongoDB.Driver` to 3.14.1 (needed by Hangfire.Mongo). **Why:** scheduled jobs with stored schedules, catch-up and a dashboard.
+- [X] T172 New `API/Infrastructure/Background/HangfireJobs.cs`: `AddHangfireJobs()` (Mongo storage, prefix `hangfire`, migrate with backup, poll for queued jobs; Hangfire server) and `ScheduleRecurringJobs()` (`close-expired-tickets` → `TicketService.AutoCloseExpiredAsync`, `Cron.Daily()`; `email-unread-updates` → `NotificationService.SendDueEmailsAsync`, `Cron.Hourly()`). **Why:** FR-159, FR-162.
+- [X] T173 Delete `API/Infrastructure/Background/TicketBackgroundJob.cs`. `API/Program.cs`: `AddHangfireJobs()` instead of `AddHostedService`, `ScheduleRecurringJobs()` after start-up seeding, `UseHangfireDashboard("/hangfire")` in Development (local requests only). Comments in `TicketService.cs`, `NotificationService.cs` and `TicketEventPublisher.cs` point at the new file.
+- [X] T174 Run `dotnet build` in `API/` (0 errors, 0 warnings, 2026-12-03); then restart the API and check the dashboard lists both recurring jobs (manual).
+
+**Checkpoint**: `/hangfire` shows `close-expired-tickets` (daily) and `email-unread-updates` (hourly); "Trigger now" on each works; S9 and S10 pass.
 
 ---
 

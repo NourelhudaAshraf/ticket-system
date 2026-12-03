@@ -7,6 +7,7 @@ using API.Models.Entities;
 using API.Models.Enums;
 using API.Services.Common;
 using API.Services.Email;
+using Hangfire;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
@@ -19,6 +20,7 @@ public class UserService(
     MongoDbContext db,
     EmailService emailService,
     TimeProvider time,
+    IBackgroundJobClient backgroundJobs,
     ILogger<UserService> logger)
 {
     private static readonly TimeSpan InvitationLifetime = TimeSpan.FromHours(72);
@@ -110,7 +112,7 @@ public class UserService(
             throw AppException.EmailTaken();
         }
 
-        var token = TokenHelper.GenerateToken();
+        // No link (token) yet: the background job creates it when it sends the invitation.
         var now = UtcNow;
         var user = new User
         {
@@ -121,8 +123,6 @@ public class UserService(
             PasswordHash = null,
             // Setting the password through the link proves the inbox, which also verifies the email.
             EmailVerified = false,
-            PasswordResetTokenHash = TokenHelper.Hash(token),
-            PasswordResetExpiresAt = now + InvitationLifetime,
             CreatedAt = now,
             UpdatedAt = now,
         };
@@ -137,8 +137,36 @@ public class UserService(
         }
 
         logger.LogInformation("User {UserId} invited as {Role}", user.Id, role);
-        await emailService.SendInvitationAsync(user, token);
+        // Queue the invitation email as a Hangfire job, so the admin's request doesn't wait for SMTP.
+        backgroundJobs.Enqueue<UserService>(service => service.SendInvitationEmailAsync(user.Id, CancellationToken.None));
         return UserDto.From(user);
+    }
+
+    // The Hangfire job: makes the invitation link (valid 72 h), stores its hash, and sends the email.
+    // Skips users who already chose a password. Throws if sending fails, so Hangfire retries (up to 3
+    // times); each retry makes a new link. Public because Hangfire calls it.
+    [AutomaticRetry(Attempts = 3)]
+    public async Task SendInvitationEmailAsync(string userId, CancellationToken cancellationToken)
+    {
+        var user = await db.Users.Find(u => u.Id == userId).FirstOrDefaultAsync(cancellationToken);
+        if (user is null || user.PasswordHash is not null)
+        {
+            return;
+        }
+
+        var token = TokenHelper.GenerateToken();
+        var now = UtcNow;
+
+        await db.Users.UpdateOneAsync(
+            u => u.Id == user.Id,
+            Builders<User>.Update
+                .Set(u => u.PasswordResetTokenHash, TokenHelper.Hash(token))
+                .Set(u => u.PasswordResetExpiresAt, now + InvitationLifetime)
+                .Set(u => u.UpdatedAt, now),
+            cancellationToken: cancellationToken);
+
+        await emailService.SendInvitationAsync(user, token, throwOnFailure: true);
+        logger.LogInformation("Invitation email sent to user {UserId}", user.Id);
     }
 
     // Edits name, role, and category. Guards: an admin can't remove their own Admin role (so there

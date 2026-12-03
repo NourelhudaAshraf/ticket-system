@@ -121,8 +121,8 @@ public class NotificationService(
 
     // US8 (FR-156–FR-159): emails every user who has a notification unread for EmailDelayMinutes.
     // Each of them gets ONE email with all their unread, not yet emailed notifications — the newer ones
-    // too, so they don't get a second email a few minutes later. Called every minute by
-    // TicketBackgroundJob. Returns how many emails were sent (for the log).
+    // too, so they don't get a second email a few minutes later. Called by
+    // Hangfire every hour (Infrastructure/Background/HangfireJobs.cs). Returns how many emails were sent.
     public async Task<int> SendDueEmailsAsync(CancellationToken cancellationToken = default)
     {
         var now = time.GetUtcNow().UtcDateTime;

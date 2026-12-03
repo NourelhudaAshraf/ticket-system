@@ -15,30 +15,35 @@ public class EmailService(IEmailSender sender, IOptions<AppOptions> options, ILo
 {
     // ---------- Account emails ----------
 
-    public Task SendEmailVerificationAsync(User user, string token) =>
+    // throwOnFailure: true when called from a Hangfire job, so a failed send throws and Hangfire retries
+    // it; false (the default) logs the failure and carries on, as every other email does.
+    public Task SendEmailVerificationAsync(User user, string token, bool throwOnFailure = false) =>
         SendLinkEmailAsync(user, "EmailVerification",
             subject: "Verify your email address",
             intro: "Confirm your email address to start submitting support tickets.",
             link: BuildLink("verify-email", user.Id, token),
             buttonText: "Verify email",
-            note: "This link is valid for 24 hours. If you did not create an account, you can ignore this email.");
+            note: "This link is valid for 24 hours. If you did not create an account, you can ignore this email.",
+            throwOnFailure: throwOnFailure);
 
-    public Task SendPasswordResetAsync(User user, string token) =>
+    public Task SendPasswordResetAsync(User user, string token, bool throwOnFailure = false) =>
         SendLinkEmailAsync(user, "PasswordReset",
             subject: "Reset your password",
             intro: "We received a request to reset your password.",
             link: BuildLink("reset-password", user.Id, token),
             buttonText: "Choose a new password",
-            note: "This link is valid for 1 hour. If you did not ask for this, you can ignore this email.");
+            note: "This link is valid for 1 hour. If you did not ask for this, you can ignore this email.",
+            throwOnFailure: throwOnFailure);
 
     // Invitations reuse the reset-password page: the invited user picks their first password there.
-    public Task SendInvitationAsync(User user, string token) =>
+    public Task SendInvitationAsync(User user, string token, bool throwOnFailure = false) =>
         SendLinkEmailAsync(user, "Invitation",
             subject: "You have been invited to the Support Ticket System",
             intro: $"An administrator created a {user.Role} account for you. Choose a password to sign in.",
             link: BuildLink("reset-password", user.Id, token),
             buttonText: "Set your password",
-            note: "This link is valid for 72 hours.");
+            note: "This link is valid for 72 hours.",
+            throwOnFailure: throwOnFailure);
 
     // ---------- Updates email (US8, FR-156–FR-158) ----------
 
@@ -89,7 +94,7 @@ public class EmailService(IEmailSender sender, IOptions<AppOptions> options, ILo
 
     // The three account emails: greeting, one sentence, a button, and a note — no ticket summary.
     private Task SendLinkEmailAsync(User user, string emailType, string subject, string intro,
-        string link, string buttonText, string note)
+        string link, string buttonText, string note, bool throwOnFailure = false)
     {
         var card = new EmailCard(
             Title: subject,
@@ -101,13 +106,16 @@ public class EmailService(IEmailSender sender, IOptions<AppOptions> options, ILo
             ButtonUrl: link,
             Note: note);
 
-        return TrySendAsync(user, emailType, subject, EmailTemplate.RenderText(card), EmailTemplate.RenderHtml(card));
+        return TrySendAsync(user, emailType, subject, EmailTemplate.RenderText(card), EmailTemplate.RenderHtml(card),
+            throwOnFailure);
     }
 
     // No CancellationToken on purpose: the change is already saved, so the email should still go out
     // even if the browser disconnects. The log has the recipient id and email type, never the body,
     // which may contain a token that would let anyone reading the logs use the link.
-    private async Task TrySendAsync(User recipient, string emailType, string subject, string textBody, string htmlBody)
+    // throwOnFailure: rethrow after logging, so a Hangfire job counts as failed and is retried.
+    private async Task TrySendAsync(User recipient, string emailType, string subject, string textBody, string htmlBody,
+        bool throwOnFailure = false)
     {
         try
         {
@@ -116,6 +124,10 @@ public class EmailService(IEmailSender sender, IOptions<AppOptions> options, ILo
         catch (Exception ex)
         {
             logger.LogError(ex, "Could not send {EmailType} email to user {UserId}", emailType, recipient.Id);
+            if (throwOnFailure)
+            {
+                throw;
+            }
         }
     }
 }

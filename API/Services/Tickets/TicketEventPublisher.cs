@@ -10,7 +10,7 @@ namespace API.Services.Tickets;
 // every successful save; this class then runs the side effects — the bell notification and live page
 // updates (US4). Like an Express "afterSave" hook that fans out to several handlers.
 // Emails are not sent here any more (US8): a notification still unread after an hour is emailed by
-// the background job (Infrastructure/Background/TicketBackgroundJob.cs).
+// the hourly Hangfire job (Infrastructure/Background/HangfireJobs.cs).
 //
 // Every side effect runs through RunSafelyAsync: a failure is logged and swallowed, because the
 // user's change is already saved and must not be reported as failed (FR-125).

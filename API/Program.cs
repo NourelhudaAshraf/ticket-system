@@ -18,6 +18,7 @@ using API.Services.Email;
 using API.Services.Notifications;
 using API.Services.Tickets;
 using API.Services.Users;
+using Hangfire;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -72,9 +73,9 @@ builder.Services.AddScoped<TicketService>();
 // Runs notifications after each ticket change; TicketService asks for it in its constructor.
 builder.Services.AddScoped<TicketEventPublisher>();
 builder.Services.AddScoped<NotificationService>();
-// Timer work that runs every minute with no request: emails for unread notifications (US8).
-// Started when the app runs, after the database setup below.
-builder.Services.AddHostedService<TicketBackgroundJob>();
+// Scheduled work with no request, run by Hangfire (Infrastructure/Background/HangfireJobs.cs):
+// closing expired Resolved tickets daily and emailing unread notifications hourly.
+builder.Services.AddHangfireJobs();
 
 // ---------- Live updates (SignalR) ----------
 // Built into ASP.NET Core (no package). Enums are sent as text ("StatusChanged"), as in the REST API.
@@ -161,6 +162,9 @@ using (var scope = app.Services.CreateScope())
     await scope.ServiceProvider.GetRequiredService<AdminSeeder>().SeedAsync();
 }
 
+// The daily and hourly Hangfire schedules (after the database is ready).
+app.ScheduleRecurringJobs();
+
 // ---------- Request pipeline (order matters, like app.use in Express) ----------
 // 1. Exception handler first, so it catches errors thrown by everything after it.
 app.UseExceptionHandler();
@@ -173,6 +177,7 @@ if (app.Environment.IsDevelopment())
     // swagger-ui-express). Calls from the page share the browser's cookie, so sign in with
     // POST /auth/login there first and the protected endpoints work too.
     app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/v1.json", "Ticket System API v1"));
+    app.UseHangfireDashboard("/hangfire");
 }
 
 // 2. Send http:// requests to https://.

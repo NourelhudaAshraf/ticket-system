@@ -107,11 +107,11 @@ Check the inboxes after each step (customer and agent addresses must be real mai
 
 ### S9 — Emails only for unread updates (Story 8)
 
-Set `App:EmailDelayMinutes` to 1 (e.g. `dotnet user-secrets set "App:EmailDelayMinutes" 1` in `API/`) and restart the API.
+Set `App:EmailDelayMinutes` to 1 (e.g. `dotnet user-secrets set "App:EmailDelayMinutes" 1` in `API/`) and restart the API. The email job runs hourly; to test without waiting, open the Hangfire dashboard at `http://localhost:5001/hangfire` → **Recurring jobs** → `email-unread-updates` → **Trigger now**.
 
 1. Create a ticket as a customer → no "ticket received" email. Sign the customer out.
-2. As the agent, reply → no email at once; within ~2 minutes the customer gets **one** email "New update on {title}" listing the reply.
-3. As the agent, reply twice quickly, and change the status to In Progress → within ~2 minutes **one** email listing all three under that ticket.
+2. As the agent, reply → no email at once; after the delay, trigger the job → the customer gets **one** email "New update on {title}" listing the reply.
+3. As the agent, reply twice quickly, and change the status to In Progress → after the delay, trigger the job → **one** email listing all three under that ticket.
 4. Sign the customer in, keep the app open; as the agent, reply, and the customer opens the bell within the minute → no email.
 5. Restart the API → nothing old is emailed again.
 6. Forgot password still sends its email right away.
@@ -122,9 +122,9 @@ Set the delay back (remove the secret) when done.
 
 1. As the agent, move a ticket to Resolved → the status actions show "Waiting for the customer — closes automatically on {date}"; there is no Close button.
 2. As its customer, open the ticket → "You can re-open this ticket until {date}" next to the Re-open button. The bell says "Resolved. Re-open by {date} if the problem isn't fixed, or it will close automatically."
-3. In MongoDB Compass, set that ticket's `resolvedAt` to 8 days ago. Within about a minute it becomes **Closed** (no page refresh needed if it is open), and the customer gets "Your ticket was closed automatically".
+3. In MongoDB Compass, set that ticket's `resolvedAt` to 8 days ago. Open the Hangfire dashboard (`http://localhost:5001/hangfire`) → **Recurring jobs** → `close-expired-tickets` → **Trigger now** (it runs daily on its own): it becomes **Closed** (no page refresh needed if it is open), and the customer gets "Your ticket was closed automatically".
 4. The Closed ticket shows "This ticket is closed. Please submit a new ticket if you need more help." and no Re-open button.
-5. Resolve another ticket, open the Re-open dialog as the customer, then set `resolvedAt` to 8 days ago and wait a minute; submit → "This ticket can no longer be re-opened. Please submit a new ticket.", and the page shows it as Closed.
+5. Resolve another ticket, open the Re-open dialog as the customer, then set `resolvedAt` to 8 days ago; submit → "This ticket can no longer be re-opened. Please submit a new ticket.", and the page shows it as Closed.
 6. Re-open a ticket within its 7 days (S1), let the agent resolve it again → a new deadline 7 days from now.
 
 ### S11 — Easier lists and admin tools (Story 10)
